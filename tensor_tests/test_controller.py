@@ -25,6 +25,29 @@ class ControllerTests(unittest.TestCase):
         projects.trust(self.manager.workspace, ROOT / "projects", pid, d["digest"])
         return load_recipe(ROOT / "recipes" / (pid + ".json"))
 
+    def test_tray_pauses_once_and_resumes_exact_registered_recipe(self):
+        from argos_research_lab.desktop import Desktop
+        app = Desktop(self.manager)
+        recipe = self.approved("ppo")
+        fingerprint = self.studies.preview(recipe)["fingerprint"]
+        app.call("train", dict(recipe=recipe, expected=fingerprint))
+        app.control("pause")
+        app.running.join(90)
+        first = app.call("status", {})
+        self.assertEqual(first["state"], "done", first.get("error"))
+        self.assertEqual(first["result"]["status"], "paused")
+        self.assertEqual(first["result"]["detail"]["done"], 1)
+        self.assertEqual(app.activity()["control"], "resume")
+        app.control("resume")
+        app.running.join(90)
+        second = app.call("status", {})
+        self.assertEqual(second["state"], "done", second.get("error"))
+        self.assertEqual(second["result"]["status"], "succeeded")
+        self.assertEqual(first["result"]["id"], second["result"]["id"])
+        self.assertEqual(len(self.manager.registry.list()), 1)
+        self.assertEqual(second["result"]["detail"]["learned"],
+                         self.studies.execute(recipe)["detail"]["learned"])
+
     def test_recurrent_real_restart_step_and_timing(self):
         recipe = self.approved("recurrent_ppo")
         job = self.studies.execute(recipe, pause_after=1)

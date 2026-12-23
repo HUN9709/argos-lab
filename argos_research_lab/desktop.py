@@ -20,8 +20,15 @@ class Desktop:
     def __init__(self, manager):
         self.manager = manager
         self.studies = Studies(manager)
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.task = {"state": "idle"}
+        self.serial = 0
+        self.active = None
+        self.pending = None
+        self.pause_requested = False
+        self.closing = False
+        self.tray_enabled = False
+        self.last_form = None
         self.running = None
         self.stop_batch = False
         self.imports = manager.workspace / "imports"
@@ -60,6 +67,61 @@ class Desktop:
     def progress(self, rid, done, total, metrics):
         with self.lock:
             self.task.update(id=rid, done=done, total=total, metrics=metrics)
+            # The learner reads the registry immediately after this callback.
+            # Never interrupt validation or the final policy write.
+            if self.pause_requested and done < total:
+                job = self.manager.registry.get(rid)
+                if job["status"] == "running":
+                    self.manager.request(rid, job["revision"], "pause")
+
+    def _registered(self, job):
+        with self.lock:
+            self.task["id"] = job["id"]
+
+    def activity(self):
+        with self.lock:
+            task = self.task
+            busy = task["state"] == "running"
+            control = None
+            if not self.closing:
+                if busy and self.active and not self.pause_requested:
+                    if self.active[0] == "batch_run" or task.get("done", 0) < task.get("total", 1):
+                        control = "pause"
+                elif not busy and self.pending:
+                    control = "resume"
+            metrics = task.get("metrics", {})
+            return dict(state=task["state"], cmd=task.get("cmd"), serial=self.serial, busy=busy,
+                        tray=self.tray_enabled, closing=self.closing, control=control,
+                        pausing=busy and self.pause_requested, done=task.get("done"), total=task.get("total"),
+                        vram=metrics.get("vram") if isinstance(metrics, dict) else None)
+
+    def control(self, action):
+        with self.lock:
+            if action not in ("pause", "resume") or self.activity()["control"] != action:
+                raise ValueError("현재 작업 상태에서는 요청을 처리할 수 없습니다.")
+            if action == "pause":
+                self.pause_requested = True
+                if self.active[0] == "batch_run":
+                    self.stop_batch = True
+                return {"pausing": True}
+            cmd, args = self.pending
+            return self._launch(cmd, deepcopy(args))
+
+    def finish(self, httpd):
+        with self.lock:
+            if self.closing:
+                return
+            self.closing = True
+            worker = self.running
+            if self.active and self.active[0] == "batch_run":
+                self.stop_batch = True
+
+        def drain():
+            if worker:
+                worker.join()
+            httpd.shutdown()
+
+        threading.Thread(target=drain, name="Lab shutdown", daemon=True).start()
 
     def _batch_progress(self, done, total, item):
         with self.lock:
@@ -100,7 +162,8 @@ class Desktop:
             return self.studies.preview(r)
         if cmd in ("train", "resume"):
             resume = (args["id"], args["revision"]) if cmd == "resume" else None
-            return self.studies.execute(r, expected=args["expected"], resume=resume, on_progress=self.progress)
+            return self.studies.execute(r, expected=args["expected"], resume=resume, on_progress=self.progress,
+                                        on_registered=self._registered)
         if cmd == "replay":
             result = self.studies.replay(args["id"], r)
             job = self.manager.registry.get(args["id"])
@@ -126,9 +189,45 @@ class Desktop:
             message = str(exc)[:250] if isinstance(exc, ValueError) else "작업 입력과 실행 환경을 확인하세요."
             outcome = {"state": "failed", "error": message}
         with self.lock:
-            self.task = outcome
+            if self.active and outcome["state"] == "done":
+                if cmd == "batch_run" and self.stop_batch and result.get("can_resume"):
+                    # Resuming a list must not silently retry failed experiments.
+                    self.pending = ("batch_run", {"id": args["id"]})
+                elif cmd in ("train", "resume") and result.get("status") == "paused":
+                    self.pending = ("resume", dict(args, id=result["id"], revision=result["revision"]))
+            self.active = None
+            self.task = dict(outcome, serial=self.serial, cmd=cmd)
+
+    def _launch(self, cmd, args):
+        if self.closing or self.task["state"] == "running":
+            raise ValueError("현재 작업이 끝난 뒤 다시 시도하세요.")
+        if not isinstance(cmd, str) or not isinstance(args.get("recipe", {}), dict):
+            raise ValueError("요청 또는 레시피 형식을 확인하세요.")
+        self.stop_batch = self.pause_requested = False
+        self.serial += 1
+        self.task = {"state": "running", "cmd": cmd, "serial": self.serial}
+        if cmd in ("train", "resume", "batch_run", "example_train"):
+            self.pending = None
+        if cmd in ("train", "resume", "batch_run"):
+            self.last_form = args.get("form")
+        if cmd == "batch_run" or (cmd in ("train", "resume") and args.get("recipe", {}).get("project")):
+            self.active = (cmd, args)
+            if cmd == "resume":
+                self.task["id"] = args.get("id")
+        self.running = threading.Thread(target=self._work, args=(cmd, args), daemon=False)
+        self.running.start()
+        return {"state": "running", "serial": self.serial}
 
     def call(self, cmd, args):
+        if cmd == "activity":
+            return self.activity()
+        if cmd == "last_form":
+            with self.lock:
+                return self.last_form
+        if cmd == "control":
+            return self.control(args["action"])
+        if self.closing and cmd not in ("info", "status"):
+            raise ValueError("종료를 준비하고 있습니다.")
         if cmd == "info":
             return self.info()
         if cmd == "status":
@@ -147,18 +246,23 @@ class Desktop:
             self.studies.store.protect(args["id"], args["enabled"])
             return self.studies.store.info()
         if cmd in ("pause", "cancel"):
-            return self.manager.request(args["id"], args["revision"], cmd)
+            with self.lock:
+                if cmd == "pause" and self.active and self.task.get("id") == args["id"]:
+                    if self.manager.registry.get(args["id"])["revision"] != args["revision"]:
+                        raise ValueError("작업 상태가 바뀌었습니다.")
+                    return self.control("pause")
+                result = self.manager.request(args["id"], args["revision"], cmd)
+                if self.pending and self.pending[1]["id"] == args["id"]:
+                    self.pending = None
+                return result
         if cmd == "batch_stop":
-            self.stop_batch = True
+            with self.lock:
+                self.stop_batch = True
+                if self.active and self.active[0] == "batch_run":
+                    self.pause_requested = True
             return {"stop": True}
         with self.lock:
-            if self.task["state"] == "running":
-                raise ValueError("현재 작업이 끝난 뒤 다시 시도하세요.")
-            self.stop_batch = False
-            self.task = {"state": "running", "cmd": cmd}
-            self.running = threading.Thread(target=self._work, args=(cmd, args), daemon=False)
-            self.running.start()
-            return {"state": "running"}
+            return self._launch(cmd, args)
 
 
 def server(manager, port=0):
@@ -202,7 +306,7 @@ def server(manager, port=0):
                 args = json.loads(self.rfile.read(n), object_pairs_hook=projects._unique)
                 cmd = args.pop("cmd")
                 if cmd == "exit":
-                    threading.Thread(target=self.server.shutdown, daemon=True).start()
+                    app.finish(self.server)
                     return self.send(200, {"stopping": True})
                 return self.send(200, app.call(cmd, args))
             except Exception as exc:
@@ -216,8 +320,11 @@ def server(manager, port=0):
     return httpd
 
 
-def serve(manager, *, browser=True):
+def serve(manager, *, browser=True, tray=False):
     with server(manager) as httpd:
+        if tray:
+            from .tray import run
+            return run(httpd, browser)
         if not browser or not webbrowser.open(httpd.url):
             print(httpd.url, flush=True)
         httpd.serve_forever(poll_interval=.2)

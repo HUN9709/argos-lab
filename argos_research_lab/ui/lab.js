@@ -7,7 +7,10 @@ const status=(s,bad=false)=>{show('status',s);$('status').className=bad?'error':
 const pretty=x=>x==null?'—':Number(x).toLocaleString('ko-KR',{maximumFractionDigits:3});
 const pct=x=>x==null?'—':pretty(x)+'%';
 const csv=id=>val(id).split(',').map(x=>x.trim()).filter(Boolean);
-let info, expected, reviewed, report, busy=false, planID='';
+let info, expected, reviewed, report, busy=false, planID='', observed=0, quitting=false;
+const fields=['source','mode','filename','saved','market','symbols','interval','decision','start','days',
+ 'project','epochs','seed','session','sampler','device','extra','variants','seeds'];
+function form(){return Object.fromEntries(fields.map(k=>[k,val(k)]))}
 function el(type,text,cls){const e=document.createElement(type);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
 function btn(text,fn){const e=el('button',text);e.onclick=()=>guard(fn);return e}
 async function guard(fn){try{return await fn()}catch(e){status(e.message,true)}}
@@ -110,9 +113,12 @@ async function task(cmd,args={}){
  if(busy)throw Error('현재 작업이 끝날 때까지 기다려 주세요.');
  busy=true;sync();status('실행 중 · '+cmd);
  try{
-  await api(cmd,args);let polls=0;
+  if(['train','resume','batch_run'].includes(cmd))args.form=form();
+  const accepted=await api(cmd,args);observed=accepted.serial;let polls=0;
   for(;;){
-   const s=await api('status');if(s.state==='failed')throw Error(s.error);
+   const s=await api('status');
+   if(s.serial!==accepted.serial)throw Error('다른 창 또는 트레이에서 새 작업을 시작했어요.');
+   if(s.state==='failed')throw Error(s.error);
    if(s.state==='done'){status('완료 · '+cmd);return s.result}
    if(s.done){const p=el('progress');p.max=s.total;p.value=s.done;
     $('progress').replaceChildren(p,el('span',s.done+' / '+s.total+'  ·  손실 '+pretty(s.metrics?.loss)+'  ·  보상 '+pretty(s.metrics?.reward)))}
@@ -197,5 +203,48 @@ $('batches').onchange=()=>guard(async()=>{if(val('batches'))plan(await task('bat
 for(const id of ['batchRun','retry'])click(id,async()=>{plan(await task('batch_run',{id:planID,retry:id==='retry'}));await refresh()});
 click('rank',async()=>show('batchInfo',await task('batch_compare',{id:planID})));
 click('stopBatch',async()=>{await api('batch_stop');status('현재 실험이 끝나면 중단합니다.')});
-click('exit',async()=>{await api('exit');status('연구실 연결이 종료됐어요. 창을 닫아도 됩니다.')});
-guard(async()=>{await refresh();await plans();await preview()});
+click('exit',async()=>{
+ const s=await api('activity');
+ if(s.busy&&!confirm('현재 작업의 저장을 마치고 연구실을 종료할까요? 일괄 실험은 현재 항목까지만 실행됩니다.'))return;
+ await api('exit');quitting=true;
+ status(s.busy?'현재 작업을 마치고 종료합니다.':'연구실 연결이 종료됐어요. 창을 닫아도 됩니다.')
+});
+function activity(s){
+ $('trayPanel').hidden=!s.tray;
+ $('trayAction').hidden=!s.control;
+ $('trayAction').dataset.action=s.control||'';
+ show('trayAction',s.control==='resume'?'이어서 실행':'일시정지');
+ const progress=s.total?' · '+s.done+' / '+s.total:'';
+ show('trayNote',s.closing?'현재 작업 완료 후 종료합니다.':s.pausing?'안전하게 멈출 시점을 기다립니다.':
+  s.control==='resume'?'일시정지 · 트레이에서 재개할 수 있어요.':
+  s.busy?'백그라운드 실행 중'+progress:'트레이 실행 중 · 탭을 닫아도 연구실이 유지됩니다.')
+}
+click('trayAction',async()=>{await api('control',{action:$('trayAction').dataset.action});activity(await api('activity'))});
+async function watch(){
+ if(quitting)return;
+ try{
+  const s=await api('activity');activity(s);
+  if(!busy&&observed!==s.serial){
+   if(s.busy)status('다른 창 또는 트레이에서 작업 중입니다.');
+   else{
+    observed=s.serial;
+    const last=await api('status');
+    status(last.error||'백그라운드 작업이 끝났어요.',!!last.error);
+    if(last.cmd==='batch_run'&&last.result)plan(last.result)
+   }
+   await refresh()
+  }
+  setTimeout(watch,1200)
+ }catch(e){if(!quitting)status('연구실 연결이 종료됐어요. 실행기를 다시 열어 주세요.')}
+}
+guard(async()=>{
+ await refresh();const s=await api('activity');activity(s);
+ if(s.tray){
+  const saved=await api('last_form');
+  if(saved){for(const k of fields)if(typeof saved[k]==='string')$(k).value=saved[k];sync()}
+  setTimeout(watch,800)
+ }
+ if(s.busy||s.closing){status('진행 중인 백그라운드 작업에 연결했어요.');return}
+ if(s.control==='resume'){status('이전 실행을 이어갈 수 있어요.');return}
+ await plans();await preview()
+});

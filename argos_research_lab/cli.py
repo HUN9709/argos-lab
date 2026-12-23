@@ -41,7 +41,10 @@ def parse(args):
     commands.add_parser("datasets", help="저장한 자료와 한도 조회")
     commands.add_parser("device", help="전용 학습 환경 확인")
     ui = commands.add_parser("ui", help="로컬 연구 화면 열기")
-    ui.add_argument("--no-browser", action="store_true")
+    window = ui.add_mutually_exclusive_group()
+    window.add_argument("--no-browser", action="store_true", help="콘솔에 로컬 주소만 출력")
+    window.add_argument("--tray", action="store_true", help="Windows 알림 영역에서만 시작")
+    window.add_argument("--no-tray", action="store_true", help="트레이 없이 브라우저 열기")
     feeds = commands.add_parser("feed", help="조회 계획과 저장 응답 대조")
     feeds.add_argument("query", type=Path)
     feeds.add_argument("--responses", type=Path)
@@ -99,7 +102,8 @@ def dispatch(args):
         return check(manager, args.project, load_recipe(args.recipe) if args.recipe else None)
     if cmd == "ui":
         from .desktop import serve
-        serve(manager, browser=not args.no_browser)
+        use_icon = args.tray or (sys.platform == "win32" and not args.no_browser and not args.no_tray)
+        serve(manager, browser=not (args.no_browser or args.tray), tray=use_icon)
         return {"stopped": True}
     if cmd in ("feed", "batch"):
         from .study import Studies, load_recipe

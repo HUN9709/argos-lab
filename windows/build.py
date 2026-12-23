@@ -58,7 +58,8 @@ def build(target):
         runtime(out / "runtime")
         copy(LAB / "windows/start.py", out / "start.py")
         copy(LAB / "windows/prepare.py", out / "prepare.py")
-        for pattern in ("argos_research_lab/*.py", "argos_research_lab/ui/*.html", "argos_research_lab/ui/*.js",
+        for pattern in ("argos_research_lab/*.py", "argos_research_lab/tray/*.py",
+                        "argos_research_lab/ui/*.html", "argos_research_lab/ui/*.js",
                         "argos_research_lab/ui/*.css", "projects/AGENTS.md", "README.md", "DEVELOPMENT.md"):
             for path in LAB.glob(pattern):
                 copy(path, out / path.relative_to(LAB))
@@ -70,7 +71,7 @@ def build(target):
         for recipe in ("shared-q", "multiscale", "ppo", "recurrent_ppo", "staged_ppo", "features"):
             copy(LAB / "recipes" / (recipe + ".json"), out / "recipes" / (recipe + ".json"))
         exe = out / "ArgosLab.exe"
-        subprocess.run([compiler, "/nologo", "/target:exe", "/optimize+", "/platform:x64", "/out:" + str(exe),
+        subprocess.run([compiler, "/nologo", "/codepage:65001", "/target:exe", "/optimize+", "/platform:x64", "/out:" + str(exe),
                         LAB / "windows/ArgosLab.cs"], check=True)
         subprocess.run([exe, "projects"], check=True, stdout=subprocess.PIPE, timeout=30,
                        cwd=tmp, env=clean_env())
