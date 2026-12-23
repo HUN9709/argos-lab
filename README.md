@@ -1,5 +1,7 @@
 # ARGOS Lab
 
+[강화학습 알고리즘 개발 지침 · Q와 PPO 실습](RL_ALGORITHM_GUIDE.md) · [클래스와 학습기](DEVELOPMENT.md) · [프로젝트 작업 규칙](projects/AGENTS.md)
+
 **ARGOS Lab**은 운용 앱과 별도로 실행하는 연구 도구다. Python 3.12 또는 3.13에서 아래 합성 실험은 증권사 계좌, 키, GPU, 네트워크 없이 실행할 수 있다. 다종목 연구에는 거래소 시간대 데이터가 필요하다. Windows에서는 `tzdata`를 설치한 환경을 사용한다.
 
 ## 연구실 시작

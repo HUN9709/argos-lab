@@ -60,7 +60,8 @@ def build(target):
         copy(LAB / "windows/prepare.py", out / "prepare.py")
         for pattern in ("argos_research_lab/*.py", "argos_research_lab/tray/*.py",
                         "argos_research_lab/ui/*.html", "argos_research_lab/ui/*.js",
-                        "argos_research_lab/ui/*.css", "projects/AGENTS.md", "README.md", "DEVELOPMENT.md"):
+                        "argos_research_lab/ui/*.css", "projects/AGENTS.md", "README.md", "DEVELOPMENT.md",
+                        "RL_ALGORITHM_GUIDE.md"):
             for path in LAB.glob(pattern):
                 copy(path, out / path.relative_to(LAB))
         # Never redistribute personal projects, caches, training runs or private data.
