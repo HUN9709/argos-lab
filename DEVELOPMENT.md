@@ -1,6 +1,6 @@
 # ARGOS Lab 알고리즘 개발과 인수 시험
 
-첫 구현은 [강화학습 알고리즘 개발 지침](RL_ALGORITHM_GUIDE.md)의 Q·PPO 보상 교체 실습으로 시작할 수 있다.
+**Lab 0.13.0** · [설치와 실행](README.md) · [Q·PPO 보상과 전처리](RL_ALGORITHM_GUIDE.md) · [단일 종목 일봉 PPO 인수 시험](#단일-종목-일봉-ppo-인수-시험)
 
 목표는 **알고리즘 폴더 하나를 추가하고 기존 실행기로 학습·저장·복원·추론·비교까지 끝내는 것**이다. 소스판과 Windows 설치본은 같은 선언·소스 파일과 선택적 [requirements.txt](ENVIRONMENTS.md)를 읽는다. 추가 패키지가 있으면 코드 승인과 별도로 환경 관리에서 설치 계획을 승인해야 한다. [프로젝트별 작업 지침](projects/AGENTS.md)에는 AI나 동료에게 새 프로젝트를 맡길 때 필요한 최소 계약을 정리했다.
 
@@ -57,7 +57,7 @@ class Algorithm(RLAlgorithmBase):
 
 ## 계약과 교체 범위
 
-### 정책과 모델
+### schema 1 합성 Q의 정책과 모델
 
 [learning.py](argos_research_lab/learning.py)의 RLAlgorithmBase를 상속한다. 생성자는 인자를 받지 않는다. 클래스와 보조 함수는 algorithm.py 한 파일에 넣는다. schema 1은 표준 라이브러리와 argos_research_lab.learning의 공개 항목을 사용한다.
 
@@ -74,7 +74,7 @@ class Algorithm(RLAlgorithmBase):
 
 동결 추론에서는 높은 점수의 목표를 선택하고 동점이면 현재 보유량을 유지한다. 미보유에서 0은 WAIT, 1은 BUY다. 보유에서 0은 SELL, 1은 HOLD다. 훈련 시 탐색은 DecisionRunner가 담당한다. Execute에서 계좌나 가중치를 바꾸거나 자체 주문을 내지 않는다.
 
-### 직접 학습하는 경우
+### schema 1의 학습기를 직접 구현하는 경우
 
 1. TrainerBase의 초기 self.q는 12개 계수다. 원래 가중치를 복사하고 ctx.resume이 있으면 RestoreState(ctx)를 호출한다. 중단 전의 초기값과 최종 결과를 비교할 수 있도록 초기 복사는 복원보다 앞에 둔다.
 2. 각 에폭에서 SyntheticMarket(ctx.bars, ctx.cost_bps)를 새로 만들고 이전 메모리를 None으로 초기화한다. 시드는 예제처럼 (epoch << 31) | ctx.seed로 복원할 수 있다. 추가 난수원이나 옵티마이저가 있으면 상태도 저장·검사한다.
@@ -147,6 +147,79 @@ $comparison.results | Format-Table id, project, excess_pct
 ~~~
 
 스텝 번호는 0부터 시작한다. 기본 예제는 20에폭에서 총 620회 훈련 전이를 처리하고 16개 시점의 평가 판단을 남긴다. 비교 조건 중 프로젝트 외 항목이 다르면 compare가 거부한다. 합성 구간의 손익은 계산과 재현을 점검하는 용도다.
+
+## 단일 종목 일봉 PPO 인수 시험
+
+종목 수가 하나여도 PPO는 `schema=2`와 `engine=torch`를 사용한다. 기본 제공 `ppo` 프로젝트의 입력만 레시피에서 바꾼다. [프로젝트 등록](RL_ALGORITHM_GUIDE.md#프로젝트-등록과-데이터셋-연결) 후 다른 정책을 시험할 때는 프로젝트 ID와 입력 규격을 함께 바꾼다.
+
+**준비**　PowerShell 7에서 Lab 루트로 이동한다. [설치 안내](README.md#소스-개발용-python-환경)에 따라 기본 환경과 CPU 학습 환경을 준비한다. 새 복제본에서 각각 `.\setup.ps1`, `.\setup.ps1 -Profile cpu`를 한 번 실행한다. 기존 환경을 재사용하려면 아래 두 Python 경로를 해당 환경에 맞춘다. 예제에는 증권사 키나 실제 종목 데이터가 필요 없다.
+
+~~~powershell
+$exe = (Resolve-Path .\.venv\Scripts\python.exe).Path
+$env:ARGOS_LAB_PYTHON = (Resolve-Path .\.venv-cpu\Scripts\python.exe).Path
+$workspace = Join-Path $env:TEMP ("argos-daily-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $workspace | Out-Null
+$lab = @("-B", "-m", "argos_research_lab", "--workspace", $workspace)
+$recipe = Join-Path $workspace "daily.json"
+$id = "ppo"
+& $exe @lab device
+$p = (& $exe @lab projects | ConvertFrom-Json) | Where-Object id -eq $id
+if (-not $p.digest) { throw "프로젝트 ID를 확인하세요." }
+Get-Content "./projects/$id/manifest.json", "./projects/$id/algorithm.py" -Encoding UTF8
+if (Test-Path "./projects/$id/requirements.txt") { Get-Content "./projects/$id/requirements.txt" }
+~~~
+
+**입력 확인**　코드를 검토한 다음 선택한 버전만 승인한다. 별도 패키지가 필요한 프로젝트라면 [설치 계획 검토와 설치](ENVIRONMENTS.md)도 같은 작업 공간에서 진행한다. 합성 일봉 400개 중 직전 60봉의 OHLCV를 순서대로 펼치고 보유 여부를 추가한다. 이 레시피의 시세 입력은 Z-score를 적용한 300개 값이다. 보유 여부를 더한 모델 입력은 301차원이다.
+
+~~~powershell
+& $exe @lab trust $id --digest $p.digest
+if ($LASTEXITCODE -ne 0) { throw "프로젝트 승인 실패" }
+@{
+    project = $id
+    source = @{ type = "synthetic"; symbols = @("AAA"); interval = "1d"; days = 400 }
+    selection = @{ source = "1d"; decision = "1d" }
+    inputs = @{
+        schema = 1
+        account = @("held")
+        inputs = @(@{
+            interval = "1d"; fields = @("open","high","low","close","volume")
+            length = 60; dimension = 300
+        })
+    }
+    account = @{ session_mode = "carry"; lot = 1 }
+    training = @{ seed = 42; epochs = 2; width = 32; device = "cpu" }
+} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $recipe -Encoding utf8
+$preview = & $exe @lab preview --recipe $recipe | ConvertFrom-Json
+if (-not $preview.fingerprint) { throw "레시피 미리보기 실패" }
+$preview.summary.counts
+~~~
+
+**학습과 동결 재생**　미리보기에서 시점 수와 거래 조건을 확인한 뒤 같은 지문으로 학습한다. 다음 명령은 매번 새 프로세스에서 정책을 읽는다. 검증 구간의 8번째 판단과 단건 추론을 대조하며 최종 평가 구간은 열지 않는다.
+
+~~~powershell
+$job = & $exe @lab study --recipe $recipe --expected $preview.fingerprint | ConvertFrom-Json
+if ($job.status -ne "succeeded") { throw "학습 미완료" }
+$score = & $exe @lab evaluate $job.id --recipe $recipe --mode score | ConvertFrom-Json
+$step = & $exe @lab evaluate $job.id --recipe $recipe --mode step --step 7 | ConvertFrom-Json
+if (-not $step.decision -or $score.refits -ne 0 -or $score.training_steps -ne 0) {
+    throw "동결 추론 확인 실패"
+}
+foreach ($key in @("ts","actions","account")) {
+    $a = ConvertTo-Json -InputObject $score.policy.decisions[7].$key -Depth 20 -Compress
+    $b = ConvertTo-Json -InputObject $step.decision.$key -Depth 20 -Compress
+    if ($a -ne $b) { throw "단건과 기간 판단 불일치 ($key)" }
+}
+$score.policy.decisions.Count
+$score.metrics | Format-List return_pct, baseline_pct, excess_pct, max_drawdown_pct, exposure_pct
+~~~
+
+기본 예제의 학습·검증·평가 시점 수는 각각 **204·67·68**이다. 검증 구간 마지막 봉은 직전 판단의 결과를 계산하므로 실제 판단은 **66회**다. 이 수치는 구현을 검증하는 기준이다. 수익성이나 적정 보유 일수는 실제 시세와 독립 평가로 검토한다.
+
+### 실제 일봉으로 바꾸기 전 확인할 사항
+
+- [데이터셋 관리](README.md#데이터셋-관리)에서 일봉 CSV를 가져오고 시장·종목·거래일 달력과 구간을 지정한다. 기본 달력은 평일을 사용하므로 실제 휴장일과 단축장을 반영한다. 일봉 변환과 분할·배당 처리가 일관적인지 확인한다.
+- `carry`는 익일 보유를 허용한다. 다음 봉부터 체결을 시도하며 시가 체결 한도 계산에 해당 봉의 전체 거래량이 들어갈 수 있다. 당일 거래량을 미리 알 수 없는 시가 주문의 실행 가능성을 이 결과만으로 판단하지 않는다.
+- `score`는 검증 구간의 전체 전략을 재생한다. 별도 `timing` 진단은 `carry`에서 종목별 최초 진입 한 번과 기본 3봉 청산을 비교한다. 20·40·60거래일 재진입 전략의 전체 성과로 해석하지 않는다. `final`은 최종 구간을 소모하므로 조건을 확정한 뒤에만 사용한다.
 
 ## 다종목 PPO와 화면
 

@@ -1,5 +1,7 @@
 # ARGOS Lab
 
+**0.13.0** · 단일 종목과 다종목 전략을 학습하고, 저장한 정책을 재생해 비교하는 독립 연구 도구다. [공개 소스 받기](#받아오기) · [알고리즘 개발 지침](RL_ALGORITHM_GUIDE.md) · [단일 종목 일봉 PPO 실습](DEVELOPMENT.md#단일-종목-일봉-ppo-인수-시험)
+
 ## 소스 개발용 Python 환경
 
 [알고리즘별 가상환경과 패키지 승인](ENVIRONMENTS.md)에서 프로젝트별 의존성 관리 절차를 확인할 수 있다.
@@ -34,9 +36,9 @@ Windows 배포 폴더에서 **ArgosLab.exe**를 두 번 클릭한다. 브라우�
 키 없이 확인하려면 **합성 시세**에서 여러 종목을 넣고 데이터셋을 만든다. **CSV**에서는 작업 공간의 `imports` 폴더에 둔 UTF-8 파일을 불러온다. Lab 표준 열은 아래 자료 설명을 따른다. ARGOS 국내 CSV는 `symbol,date,time,interval,open,high,low,close,volume` 순서다. KST 분봉 시작은 종료 시각으로 바꾸고, 일봉은 00:00 표기를 15:30으로 바꾼다. 분봉과 별도로 기록된 15:30 단일 종가 표시는 제외한 건수를 알려준다.
 
 * 프로젝트 검사에서 예제 소스와 선언을 검토하고 해당 지문을 승인한다. 검사는 임시 작업 공간에서 짧은 학습, 재개, 복원과 재생을 대조한다. 별도 프로세스는 악성 코드 차단용 샌드박스가 아니다. 내용을 확인한 프로젝트만 승인한다.
-* 단일 종목 예제는 프로젝트 검사 화면, 다종목 PPO 계열은 실험 설계에서 실행한다. 새 프로젝트는 [개발 지침](DEVELOPMENT.md)과 [작업 규칙](projects/AGENTS.md)을 보고 폴더 하나를 추가한다. 배포본의 소스와 프로젝트 디렉터리도 함께 보관한다.
+* 합성 Q 예제는 프로젝트 검사 화면에서 실행한다. PPO는 종목이 하나여도 실험 설계 화면에서 실행한다. 새 프로젝트는 [개발 지침](DEVELOPMENT.md)과 [작업 규칙](projects/AGENTS.md)을 보고 폴더 하나를 추가한다. 배포본의 소스와 프로젝트 디렉터리도 함께 보관한다.
 * 기본 연구 저장소는 사용자 홈의 `.argos-lab`이다. 기존 ARGOS 운용 설정과 연구 원본은 가져오거나 변경하지 않는다. 다른 경로는 `ArgosLab.exe --workspace D:\Research --projects D:\Projects ui`처럼 지정한다. 이전 버전의 실행 폴더를 보존하고 같은 저장소를 연다. 코드나 환경 지문이 달라진 기존 실험은 원래 버전에서 재생한다.
-* 기본 공유 Q와 단일 종목은 포함된 Python으로 동작한다. PPO는 별도 학습 환경이 필요하다. `ArgosLab.exe device`로 확인한다. 기존 환경을 지정하려면 현재 셸의 `$env:ARGOS_LAB_PYTHON`에 학습용 python.exe 절대 경로를 넣고 같은 셸에서 시작한다.
+* 기본 공유 Q와 합성 Q는 포함된 Python으로 동작한다. 단일·다종목 PPO는 별도 학습 환경이 필요하다. `ArgosLab.exe device`로 확인한다. 기존 환경을 지정하려면 현재 셸의 `$env:ARGOS_LAB_PYTHON`에 학습용 python.exe 절대 경로를 넣고 같은 셸에서 시작한다.
 
 ## Windows 트레이와 백그라운드 학습
 
@@ -108,15 +110,18 @@ python @lab datasets
 
 ## 받아오기
 
-개인 GitHub 계정에 이 비공개 저장소를 읽을 권한이 있어야 한다. 상위 ARGOS 폴더에서 아래 명령으로 고정 버전을 선택한다. 기본 `--recurse-submodules`는 기존 여섯 모듈만 받는다.
+ARGOS Lab은 공개 저장소다. Lab만 개발하려면 아래 명령으로 시작한다. 합성 실험과 로컬 CSV는 Lab 단독으로 실행할 수 있다.
 
 ```powershell
-git submodule update --init --checkout -- argos-lab
+git clone https://github.com/HUN9709/argos-lab.git
 Set-Location argos-lab
-python -B -m argos_research_lab --help
+.\setup.ps1
+.\.venv\Scripts\python.exe -B -m argos_research_lab --help
 ```
 
-독립 개발도 가능하다. `git clone https://github.com/HUN9709/argos-lab.git`을 사용한다. 상위에서 고정된 서브모듈을 직접 수정할 때는 먼저 `git switch -c my-experiment`로 브랜치를 만든다. Lab 커밋을 먼저 올리고 상위에서 참조를 갱신한다.
+상위 앱과 모의 시세 호스트까지 필요하면 `git clone --recurse-submodules https://github.com/HUN9709/ARGOS.git`으로 전체를 받고 `ARGOS/argos-lab`에서 Lab 환경을 준비한다. 기존 복제본은 작업 중인 변경을 먼저 보관하고 상위 저장소를 갱신한 뒤 `git submodule update --init --checkout -- argos-lab`으로 고정 버전을 가져온다.
+
+서브모듈을 직접 수정할 때는 먼저 Lab 폴더에서 `git switch -c my-experiment`로 작업 브랜치를 만든다. 공개 저장소에 쓰기 권한이 없는 기여자는 포크에서 변경을 제안할 수 있다. 상위 버전은 Lab 변경을 먼저 반영하고 그 커밋으로 서브모듈을 갱신한다. 키, 계좌 정보, 실험 DB, 시세 원본과 모델 가중치는 커밋에서 제외한다.
 
 ## 합성 실험을 직접 실행하기
 
