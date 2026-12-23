@@ -89,7 +89,7 @@ def _tasks(p, schedule, data):
     for d, start, end in schedule:
         slots = boundaries(start, end, p["interval"])
         for symbol in p["symbols"]:
-            missing = sum((symbol, ts) not in data for ts in slots)
+            missing = len(slots) if not data else sum((symbol, ts) not in data for ts in slots)
             yield symbol, d, start, end, missing
 
 
@@ -117,7 +117,14 @@ def plan(provider, symbols, start, end, *, exchange=None, interval="1m", calenda
         raise ValueError("정규장 바깥의 공급자 시세는 요청할 수 없습니다.")
     provenance = dict(provider=provider, market=market, feed=feed, currency=currency,
                       price_scale=scale, exchange=exchange, interval=interval, adjustment="raw")
-    p = dict(provenance, provenance=digest(provenance), symbols=symbols, timezone=zone,
+    source = digest(provenance)
+    # The UI can pass stored IDs alone. _rows still requires a matching
+    # origin registered by a completed save, not a caller-supplied label.
+    if saved is not None:
+        if not isinstance(saved, list):
+            raise ValueError("저장본 목록을 확인하세요.")
+        saved = [dict(id=item, provenance=source) if isinstance(item, str) else item for item in saved]
+    p = dict(provenance, provenance=source, symbols=symbols, timezone=zone,
              start=start, end=end, calendar=calendar, max_pages=max_pages, fee_bps=fee_bps,
              tax_bps=tax_bps, fx=fx, saved=[] if saved is None else saved, scope="exploration",
              entitlement="unverified", history_available=None, feed_cost=None,

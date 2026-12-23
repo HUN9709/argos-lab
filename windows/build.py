@@ -10,6 +10,14 @@ import tempfile
 
 LAB = Path(__file__).resolve().parents[1]
 
+QUOTE_HOST = (
+    "app/__init__.py", "app/argos_lab_dataset_host.py", "app/argos_lab_quotes.py",
+    "app/argos_history_kiwoom.py", "app/argos_keys.py", "app/argos_us_keys.py",
+    "app/argos_modules.py", "app/argos_scope.py", "modules/argos-data/kiwoom.py",
+    "modules/argos-data/kiwoom_us.py", "modules/argos-data/alpaca_us.py",
+    "modules/argos-controller/scope.py",
+)
+
 
 def copy(src, out):
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -22,7 +30,7 @@ def runtime(out):
     for name in ("python.exe", "python3.dll", ver, "LICENSE.txt", "vcruntime140.dll", "vcruntime140_1.dll"):
         copy(base / name, out / name)
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "site-packages", "test", "tests", "idlelib",
-                                    "tkinter", "turtledemo", "ensurepip", "venv", "sitecustomize.py",
+                                    "tkinter", "turtledemo", "sitecustomize.py",
                                     "usercustomize.py", "_test*", "_tkinter.pyd", "tcl*.dll", "tk*.dll")
     for folder in ("DLLs", "Lib"):
         shutil.copytree(base / folder, out / folder, ignore=ignore)
@@ -35,7 +43,7 @@ def runtime(out):
     for dist in tz.parent.glob("tzdata-*.dist-info"):
         shutil.copytree(dist, dest / dist.name)
     subprocess.run([out / "python.exe", "-I", "-B", "-c",
-                    "import ssl, sqlite3, zoneinfo; zoneinfo.ZoneInfo('America/New_York')"],
+                    "import ssl, sqlite3, zoneinfo, ensurepip, venv; ensurepip.version(); zoneinfo.ZoneInfo('America/New_York')"],
                    check=True, cwd=out, env=clean_env())
 
 
@@ -44,7 +52,7 @@ def clean_env():
             if k in os.environ}
 
 
-def build(target):
+def build(target, *, quotes=None):
     if os.name != "nt" or sys.maxsize <= 2**32 or sys.version_info < (3, 12):
         raise SystemExit("Use x64 CPython 3.12+ for Windows.")
     target = target.resolve()
@@ -58,10 +66,18 @@ def build(target):
         runtime(out / "runtime")
         copy(LAB / "windows/start.py", out / "start.py")
         copy(LAB / "windows/prepare.py", out / "prepare.py")
+        if quotes is not None:
+            for rel in QUOTE_HOST:
+                copy(quotes.resolve() / rel, out / rel)
+            subprocess.run([out / "runtime/python.exe", "-I", "-B", "-c",
+                            "import sys;sys.path.insert(0,sys.argv[1]);"
+                            "from app.argos_lab_dataset_host import open_bridge", out],
+                           check=True, cwd=tmp, env=clean_env())
         for pattern in ("argos_research_lab/*.py", "argos_research_lab/tray/*.py",
                         "argos_research_lab/ui/*.html", "argos_research_lab/ui/*.js",
                         "argos_research_lab/ui/*.css", "projects/AGENTS.md", "README.md", "DEVELOPMENT.md",
-                        "RL_ALGORITHM_GUIDE.md"):
+                        "RL_ALGORITHM_GUIDE.md", "ENVIRONMENTS.md", ".python-version",
+                        "pyproject.toml", "requirements.txt", "requirements-rl*.txt"):
             for path in LAB.glob(pattern):
                 copy(path, out / path.relative_to(LAB))
         # Never redistribute personal projects, caches, training runs or private data.
@@ -69,6 +85,8 @@ def build(target):
                        "projects/trade_penalty", "projects/linear_q", "projects/monte_carlo", "examples/alternate"):
             for name in ("manifest.json", "algorithm.py"):
                 copy(LAB / folder / name, out / folder / name)
+            if (LAB / folder / "requirements.txt").is_file():
+                copy(LAB / folder / "requirements.txt", out / folder / "requirements.txt")
         for recipe in ("shared-q", "multiscale", "ppo", "recurrent_ppo", "staged_ppo", "features"):
             copy(LAB / "recipes" / (recipe + ".json"), out / "recipes" / (recipe + ".json"))
         exe = out / "ArgosLab.exe"
@@ -83,4 +101,6 @@ def build(target):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", type=Path)
-    build(parser.parse_args().target)
+    parser.add_argument("--quotes", type=Path, help="ARGOS checkout with read-only paper quote adapters")
+    args = parser.parse_args()
+    build(args.target, quotes=args.quotes)

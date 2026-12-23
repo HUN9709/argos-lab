@@ -1,0 +1,66 @@
+/* Dataset Manager */
+.dmGrid{display:grid;grid-template-columns:minmax(320px,360px) minmax(0,1fr);align-items:start;gap:18px}
+.dmGrid>.stack{min-width:0}
+.dmTitle,.dmTabs,.dmChecks,.dmActions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.dmTitle{justify-content:space-between;margin-bottom:13px}
+.dmTitle h2,.dmTitle p{margin:0}
+.dmTitle button{font-size:13px;padding:6px 11px}
+.dmTitle span,#dmRef,.dmMuted,#data p{font-size:12.5px;color:#5a7082}
+.dmTitle span{font-variant-numeric:tabular-nums}
+.dmBuilder{padding:20px}
+.dmTabs{display:grid;grid-template-columns:1.25fr .8fr 1.05fr;padding:4px;gap:2px;border-radius:10px;background:#edf3f6;margin-bottom:18px}
+.dmTabs button{background:transparent;border:none;font-size:13px;padding:7px;color:#48657a}
+.dmTabs .chosen{background:white;color:#006f61;box-shadow:0 1px 4px #12314624}
+#data input,#data select{min-width:0;padding:8px;font-size:13.5px}
+#dmRequest .wide,#dmSelection .wide{grid-column:1/-1}
+#dmRequest details label,#dmSelection details>div{margin-top:10px}
+#dmRequest p{margin:9px 0;line-height:1.65}
+#dmRequest #imports{font:12px/1.6 Consolas,monospace}
+#dmEstimate,#dmProgress,#dmUsage{margin-top:17px}
+#dmProgress,#dmNote{border-radius:9px;background:#f0f6f7;padding:10px 13px}
+#dmProgress p{margin:6px 0}
+#feed,#dmAuthorize{width:100%}
+#dmEstimate .tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#dmEstimate .tile,#dmSummary .tile{padding:10px 12px}
+#dmSummary b,#dmEstimate b{font-size:17px}
+#dmEmpty{padding:32px 15px;text-align:center;background:#f6fafb;border:1px dashed #c7dadf;border-radius:12px}
+#dmEmpty b{font-size:16px}
+#dmEmpty button,.dmUse,.dmPick[aria-pressed=true]{border-color:#b5dbd3;color:#006e5e;background:#e5f6f2}
+#dmList{max-height:240px}
+#dmList td,#dmMatches td{padding:12px 8px}
+#dmList .dmPick{margin-left:-6px;padding:4px 6px;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.dmPick:not([aria-pressed=true]){border-color:transparent;color:#105c83}
+#dmList tr:has(.dmPick[aria-pressed=true]){background:#f5fbfa}
+#dmUsage progress{height:7px;display:block}
+#capacity{margin:8px 0 0}
+#dmDetails details{margin:12px 0 18px}
+#dmMatches td:first-child{width:42%}
+#dmMatches td:last-child{width:24%}
+#dmMatches .dmMuted{margin-top:4px}
+.dmActions{gap:3px}
+.dmOk{color:#007563}
+.dmWarn{color:#a3550c}
+#status.dmPartial{border-color:#c0811d;background:#fff4dc;color:#774715}
+.dmMode{font-size:12px;color:#37546b}
+.dmGroup{padding:14px;background:#eef4f7;border-radius:12px;margin:0 0 10px}
+.dmRow{display:grid;grid-template-columns:1fr 1fr 1.4fr auto;gap:8px;align-items:end;margin-bottom:12px}
+.dmRow>*{min-width:0}
+.dmChecks{gap:9px 16px}
+.dmChecks label{display:flex;align-items:center;gap:6px}
+.dmChecks input{width:auto;margin:0;accent-color:#007a68}
+#dmStorageError,#dmEditError{color:#a63627}
+#dmScope,#dmStorage .scroll{margin-bottom:16px}
+#dmScope td:first-child{white-space:nowrap}
+#dmScope td:last-child{word-break:break-word}
+#dmEditor .controls{justify-content:flex-end}
+#dmReset{margin-right:auto}
+@media(max-width:1040px){.dmGrid{grid-template-columns:310px minmax(0,1fr);gap:12px}.dmGrid article{padding:16px}.dmGrid .tile b{font-size:15px}}
+@media(max-width:840px){.dmGrid{display:block}.dmRow{grid-template-columns:1fr 1fr}.dmTabs button{font-size:12px}
+#dmList tr,#dmMatches tr{display:grid;grid-template-columns:1fr 1fr;gap:7px;border-bottom:1px solid #dce6eb;padding:12px 2px}
+#dmList tr:first-child,#dmMatches tr:first-child{display:none}
+#dmMatches td,#dmList td{padding:0;width:auto!important;border:0}
+#dmMatches td:last-child{grid-column:1/-1}
+#dmMatches td:nth-child(2):has(.dmOk) .dmMuted:before{display:block;content:"학습 / 검증 / 평가"}
+#dmList td:nth-child(3):before{content:"행 수 "}.dmMode{display:inline-block;margin-right:5px}
+#dmSummary{grid-template-columns:1fr 1fr}
+}

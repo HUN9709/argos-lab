@@ -12,7 +12,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from argos_research_lab import portfolio, projects
-from argos_research_lab.worker import emit, restrict, Interrupted
+from argos_research_lab.worker import emit, restrict, Interrupted, project_paths
 
 
 def monitor(max_mb):
@@ -38,6 +38,7 @@ def monitor(max_mb):
 def execute(request):
     from argos_research_lab import tensor
     import torch
+    from argos_research_lab.compatibility import effective_inputs
     from argos_research_lab.evaluation import timing
     from argos_research_lab.inference import step_through
     cfg, limits = request["training"], request["limits"]
@@ -58,10 +59,10 @@ def execute(request):
     import psutil
     process = psutil.Process()
     root = Path.cwd().resolve()
-    restrict(root, tensor=True)
+    restrict(root, tensor=True, paths=paths)
     project = request["project"]
     algorithm = projects.load_algorithm(root, project)
-    algorithm.input_spec = project["inputs"]
+    algorithm.input_spec = effective_inputs(project, request)
     algorithm.external_dimension = request.get("external_dimension", 0)
     frames, account = request["frames"], request["account"]
     if request["mode"] == "train":
@@ -98,6 +99,7 @@ def execute(request):
 
 if __name__ == "__main__":
     try:
+        paths = project_paths()
         request = json.loads(sys.stdin.buffer.readline())
         stop = monitor(request["limits"]["ram_mb"])
         with contextlib.redirect_stdout(None), contextlib.redirect_stderr(None):

@@ -27,7 +27,7 @@ def _finite(values):
 
 
 def _reopen(manager):
-    return TaskManager(manager.workspace, manager.projects)
+    return TaskManager(manager.workspace, manager.projects, environments=manager.environments)
 
 
 def _paused(manager, job):
@@ -157,7 +157,7 @@ def check(manager, project, recipe=None):
     if info["schema"] == 1:
         _require(recipe is None, "기본 프로젝트는 레시피 없이 검사하세요.")
     with TemporaryDirectory(prefix="argos-lab-check-") as folder:
-        scratch = TaskManager(Path(folder), manager.projects)
+        scratch = TaskManager(Path(folder), manager.projects, environments=manager.environments)
         approved = projects.trust(scratch.workspace, manager.projects, project, info["digest"])
         _require(approved == info, "승인된 프로젝트가 변경됐습니다.")
         report = (_check_basic(scratch, info) if info["schema"] == 1

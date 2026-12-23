@@ -86,9 +86,13 @@ def trusted(manager, spec):
 def worker(manager, spec, frames, mode, *, progress=None, **kwargs):
     files = trusted(manager, spec)
     request = dict(project=spec["project"], mode=mode, training=spec["training"],
+                   inputs=spec["inputs"],
                    external_dimension=(spec.get("features") or {}).get("dimension", 0),
                    account=spec["account"], frames=frames, limits=spec["limits"], **kwargs)
-    return invoke(files, request, progress, timeout=3600, runtime=runtime())
+    environment = manager.environments.resolve(spec["project"], files, launch=True)
+    if environment.lock != spec["environment"]["runtime"].get("project"):
+        raise ValueError("학습 또는 추론에 사용할 프로젝트 환경이 변경됐습니다.")
+    return invoke(files, request, progress, timeout=3600, runtime=runtime(), environment=environment)
 
 
 def fit(manager, job, frames, pause_after=None, on_progress=None):

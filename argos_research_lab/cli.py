@@ -11,10 +11,17 @@ from .runtime import TaskManager
 
 def parse(args):
     parser = argparse.ArgumentParser(prog="argos_research_lab", description="ARGOS Lab 연구용 CLI")
-    parser.add_argument("--workspace", type=Path, default=Path.home() / ".argos-lab")
+    parser.add_argument("--workspace", type=Path)
     parser.add_argument("--projects", type=Path, default=Path(__file__).resolve().parents[1] / "projects")
     commands = parser.add_subparsers(required=True, dest="command")
     commands.add_parser("projects", help="프로젝트 목록과 검토용 지문")
+    for name in ("env-status", "env-plan", "env-install"):
+        env = commands.add_parser(name, help="전용 가상환경과 의존성 검토")
+        env.add_argument("project")
+        if name != "env-status":
+            env.add_argument("--source", choices=("offline", "pypi"), default="offline")
+        if name == "env-install":
+            env.add_argument("--approve", required=True, help="검토한 env-plan의 approval 값")
     check = commands.add_parser("check", help="승인된 프로젝트로 임시 학습·복원·재생 검사")
     check.add_argument("project")
     check.add_argument("--recipe", type=Path)
@@ -41,6 +48,7 @@ def parse(args):
     commands.add_parser("datasets", help="저장한 자료와 한도 조회")
     commands.add_parser("device", help="전용 학습 환경 확인")
     ui = commands.add_parser("ui", help="로컬 연구 화면 열기")
+    ui.add_argument("--datasets", action="store_true", help="데이터셋 관리 화면에서 시작")
     window = ui.add_mutually_exclusive_group()
     window.add_argument("--no-browser", action="store_true", help="콘솔에 로컬 주소만 출력")
     window.add_argument("--tray", action="store_true", help="Windows 알림 영역에서만 시작")
@@ -88,14 +96,29 @@ def parse(args):
     commands.add_parser("compare", help="동일 조건 결과 대조").add_argument("ids", nargs="+")
     commands.add_parser("reconcile", help="기존 ARGOS의 저장본 검증 및 지문 대조").add_argument(
         "archives", type=Path, nargs="+")
-    return parser.parse_args(args)
+    parsed = parser.parse_args(args)
+    if parsed.workspace is None:
+        try:
+            parsed.workspace = Path.home() / ".argos-lab"
+        except RuntimeError:
+            parser.error("사용자 홈을 찾을 수 없습니다. --workspace로 작업 공간을 지정하세요.")
+    return parsed
 
 
 def dispatch(args):
     cmd = args.command
     if cmd == "projects":
         return projects.discover(args.projects)
+    if cmd == "device":
+        from .training import probe
+        return probe()
     manager = TaskManager(args.workspace, args.projects)
+    if cmd == "env-status":
+        return manager.environments.status(projects.describe(manager.projects, args.project))
+    if cmd == "env-plan":
+        return manager.environments.plan(args.project, args.source)
+    if cmd == "env-install":
+        return manager.environments.install(args.project, args.source, args.approve)
     if cmd == "check":
         from .inspection import check
         from .study import load_recipe
@@ -103,7 +126,7 @@ def dispatch(args):
     if cmd == "ui":
         from .desktop import serve
         use_icon = args.tray or (sys.platform == "win32" and not args.no_browser and not args.no_tray)
-        serve(manager, browser=not (args.no_browser or args.tray), tray=use_icon)
+        serve(manager, browser=not (args.no_browser or args.tray), tray=use_icon, datasets=args.datasets)
         return {"stopped": True}
     if cmd in ("feed", "batch"):
         from .study import Studies, load_recipe
@@ -131,9 +154,6 @@ def dispatch(args):
         from app.argos_lab_quotes import fixture
         pages = json.loads(projects._read(args.responses, 128*1024*1024), object_pairs_hook=projects._unique)
         return collect(query, fixture(query["provider"], pages), store=studies.store, mode=args.mode)["report"]
-    if cmd == "device":
-        from .training import probe
-        return probe()
     if cmd == "receipts":
         from .holdout import Holdouts
         return Holdouts(manager.workspace).list()

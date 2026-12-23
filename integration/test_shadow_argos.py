@@ -125,6 +125,20 @@ class Shadow(unittest.TestCase):
         self.assertEqual(before, self.inventory())
 
     @unittest.skipUnless((ARGOS / "local/rl-env").is_dir(), "dedicated local torch runtime required")
+    def test_edited_input_contract_must_match_policy_and_recipe(self):
+        self.trust("ppo")
+        recipe = load_recipe(LAB / "recipes/ppo.json")
+        recipe["inputs"] = dict(schema=1, account=["equity", "held"], inputs=[
+            dict(interval="5m", fields=["high", "close"], length=3, dimension=6)])
+        rid = self.studies.execute(recipe)["id"]
+        self.assertTrue(shadow.inspect(self.workspace, rid)["compatible"])
+        expected = fixed(self.studies, rid, recipe, mode="step", step=1)
+        self.assertEqual(digest(expected), digest(shadow.step(self.workspace, rid, recipe, 1)))
+        recipe["inputs"]["inputs"][0]["fields"].reverse()
+        with self.assertRaises(ValueError):
+            shadow.step(self.workspace, rid, recipe, 1)
+
+    @unittest.skipUnless((ARGOS / "local/rl-env").is_dir(), "dedicated local torch runtime required")
     def test_explicit_cpu_tensor_implementations_match_without_loading_project_source(self):
         for name in ("ppo", "recurrent_ppo", "staged_ppo"):
             with self.subTest(name=name):

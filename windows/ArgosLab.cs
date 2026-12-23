@@ -26,7 +26,7 @@ internal static class ArgosLab {
     public static int Main(string[] arguments) {
         var root = AppDomain.CurrentDomain.BaseDirectory;
         bool desktop = arguments.Length == 0 || arguments[arguments.Length - 1] == "--tray"
-            || arguments[arguments.Length - 1] == "ui";
+            || arguments[arguments.Length - 1] == "ui" || arguments[arguments.Length - 1] == "--datasets";
         // Explorer gives us our own console. Never hide the calling shell.
         bool detached = desktop && GetConsoleProcessList(new uint[2], 2) == 1 && FreeConsole();
         var info = new ProcessStartInfo();

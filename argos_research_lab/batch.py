@@ -73,6 +73,11 @@ def _conditions(job):
     result = deepcopy(job["spec"])
     del result["project"]
     del result["training"]["seed"]
+    # Project-specific wheels may differ. Keep the shared interpreter and
+    # framework comparable. fixed() still validates each complete lock.
+    runtime = result.get("environment", {}).get("runtime", {})
+    if "project" in runtime:
+        runtime["project"] = {k: runtime["project"][k] for k in ("python", "framework")}
     return result
 
 

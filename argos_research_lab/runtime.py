@@ -6,6 +6,7 @@ import sys
 
 from . import __version__, projects
 from .artifacts import Artifacts, digest
+from .environments import Environments
 from .learning import dataset_info
 from .lease import research_lease, ResearchBusy
 from .registry import Registry, RegistryError
@@ -26,9 +27,10 @@ def _spec(project, seed, epochs, cost_bps):
 
 
 class TaskManager:
-    def __init__(self, workspace, project_root):
+    def __init__(self, workspace, project_root, *, environments=None):
         self.workspace = Path(workspace).absolute()
         self.projects = Path(project_root).absolute()
+        self.environments = environments or Environments(self.workspace, self.projects)
         self.registry = Registry(self.workspace)
         self.artifacts = Artifacts(self.workspace)
         # An active owner must never be mistaken for a crashed worker by another CLI.
@@ -48,14 +50,26 @@ class TaskManager:
         project = projects.require_trusted(self.workspace, self.projects, project_id)
         if project["schema"] != 1:
             raise ValueError("다종목 프로젝트에는 study 명령을 사용하세요.")
-        return self.registry.register(_spec(project, seed, epochs, cost_bps), budget)
+        spec = _spec(project, seed, epochs, cost_bps)
+        files = projects.verified_sources(self.projects, project)
+        spec["environment"]["project"] = self.environments.resolve(project, files).lock
+        return self.registry.register(spec, budget)
 
     def _sources(self, run):
         spec = run["spec"]
         project = projects.require_trusted(self.workspace, self.projects, spec["project"]["id"])
-        if spec != _spec(project, spec["seed"], spec["epochs"], spec["cost_bps"]):
+        expected = _spec(project, spec["seed"], spec["epochs"], spec["cost_bps"])
+        files = projects.verified_sources(self.projects, project)
+        expected["environment"]["project"] = self.environments.resolve(project, files).lock
+        if spec != expected:
             raise ValueError("등록 후 코드, 데이터 또는 실행 환경이 바뀌었습니다.")
-        return projects.verified_sources(self.projects, project)
+        return files
+
+    def _invoke(self, files, request, spec, progress=None):
+        worker = self.environments.resolve(spec["project"], files, launch=True)
+        if worker.lock != spec["environment"]["project"]:
+            raise ValueError("등록된 프로젝트 환경과 다릅니다.")
+        return invoke(files, request, progress, environment=worker)
 
     def request(self, rid, revision, action):
         job = self.registry.get(rid)
@@ -128,14 +142,14 @@ class TaskManager:
             return current["status"] == "running"
 
         request = dict(project=spec["project"], cost_bps=spec["cost_bps"])
-        output = invoke(files, dict(request, mode="train", seed=spec["seed"], epochs=spec["epochs"],
-                                    resume=saved), progress)
+        output = self._invoke(files, dict(request, mode="train", seed=spec["seed"], epochs=spec["epochs"],
+                                          resume=saved), spec, progress)
         if "training" in output:
             training = output["training"]
             if completed != spec["epochs"]:
                 raise ValueError("등록한 학습을 완료하지 못했습니다.")
             # Check against a clean process with no training instance or mutable memory.
-            replay = invoke(files, dict(request, mode="replay", weights=training["weights"]))
+            replay = self._invoke(files, dict(request, mode="replay", weights=training["weights"]), spec)
             if digest(replay) != digest(output["evaluation"]):
                 raise ValueError("독립 재생 결과가 학습 직후의 판단과 다릅니다.")
             self._sources(job)
@@ -181,12 +195,12 @@ class TaskManager:
         spec = job["spec"]
         request = dict(project=spec["project"], weights=policy["weights"], cost_bps=spec["cost_bps"])
         if step is None:
-            result = invoke(files, dict(request, mode="replay"))
+            result = self._invoke(files, dict(request, mode="replay"), spec)
             expected = policy["replay"]
         else:
             if type(step) is not int or not 0 <= step < len(policy["decisions"]):
                 raise ValueError("단건 판단 시점을 확인하세요.")
-            result = invoke(files, dict(request, mode="infer", step=step))
+            result = self._invoke(files, dict(request, mode="infer", step=step), spec)
             expected = policy["decisions"][step]
         if digest(result) != expected:
             raise ValueError("저장 당시와 판단이 다릅니다.")
@@ -201,7 +215,13 @@ class TaskManager:
             raise ValueError("서로 다른 실행 ID가 두 개 이상 필요합니다.")
         with self._lease():
             jobs = [self.registry.get(rid) for rid in ids]
-            conditions = [{k: v for k, v in job["spec"].items() if k != "project"} for job in jobs]
+            conditions = []
+            for job in jobs:
+                spec = job["spec"]
+                condition = {k: v for k, v in spec.items() if k != "project"}
+                # Each policy's own library lock is verified by _evaluate.
+                condition["environment"] = {k: v for k, v in spec["environment"].items() if k != "project"}
+                conditions.append(condition)
             if any(c != conditions[0] for c in conditions):
                 raise ValueError("프로젝트 이외의 실험 조건이 다릅니다.")
             rows = []

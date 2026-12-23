@@ -14,6 +14,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .dataset import input_spec
+from .compatibility import TORCH_MARKET_DIM
 from .learning import RLAlgorithmBase, TrainerBase
 from .portfolio import Portfolio, _contribution, _frames, _int, normalize_config
 from .tensor_state import (check, digest, load_model, load_optimizer, load_rng, model_state,
@@ -50,7 +51,7 @@ def _contract(algorithm, market_dim, width, config):
         check(sum(g["dimension"] for g in declared["inputs"])
               + getattr(algorithm, "external_dimension", 0) == market_dim)
     fields = [key for key in declared["account"] if key != "held"] if declared else []
-    _int(market_dim, 1, 512)
+    _int(market_dim, 1, TORCH_MARKET_DIM)
     check(type(width) is int and width in _WIDTHS)
     return dict(market_dim=market_dim, width=width, recurrent=algorithm.recurrent,
                 inputs=declared, account_fields=fields, account=config)

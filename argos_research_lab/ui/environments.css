@@ -1,0 +1,24 @@
+.envCard{padding:14px 15px;border:1px solid #d8e2e9;border-radius:12px;background:#f6fafb;margin-top:16px}
+.envCard>div,.envHeading{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.envCard p,#envDialog p{font-size:13px;margin:10px 0}
+.envCard button{padding:6px 12px;font-size:13px}
+.envBadge{display:inline-block;color:#854b0b;background:#fff0d5;border-radius:14px;padding:3px 10px;font-size:12px;font-weight:600}
+.envBadge.ready{color:#006459;background:#d5f1ea}
+.envHeading h2{overflow-wrap:anywhere;margin:0}
+#envDialog{width:min(620px,94vw);max-height:91vh}
+#envDialog h3{font-size:14px;margin:18px 0 7px}
+#envDialog h3 span{font-weight:400;font-size:12px;color:#5e7586}
+#envDialog td:first-child{width:26%;font-weight:600;color:#466177}
+#envDialog td{padding:8px 6px}
+#envDialog pre,#reviewDeps{margin:7px 0 12px;padding:10px 12px;max-height:126px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+#envSetup select{margin-top:3px}
+#envConfirmation{padding:12px 14px;background:#f2f7fa;border-radius:10px;margin-top:16px}
+#envConfirmation h3{margin-top:0}
+#envStatus.error{color:#a63627}
+.envConsent{display:flex;gap:10px;align-items:flex-start;color:#153d53;font-weight:600;margin:12px 0 3px;cursor:pointer}
+.envConsent input{width:auto;accent-color:#007a68;margin:4px 0 0;flex:none}
+.envActions{justify-content:flex-end;padding-top:6px}
+.envActions button:first-child{margin-right:auto}
+#sourceReview{max-height:91vh}
+#sourceReview pre{font-size:13px}
+@media(max-width:460px){#envDialog,#sourceReview{padding:16px}#envDialog td{padding:6px 4px}.envHeading h2{font-size:16px}.envCard{padding:12px}}

@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id), val=id=>$(id).value, num=id=>Number(val(id));
 const show=(id,obj)=>$(id).textContent=typeof obj==='string'?obj:JSON.stringify(obj,null,2);
 const token=location.hash.slice(1)||sessionStorage.getItem('lab');
-sessionStorage.setItem('lab',token); history.replaceState(null,'','/');
+sessionStorage.setItem('lab',token); history.replaceState(null,'',location.pathname);
 const status=(s,bad=false)=>{show('status',s);$('status').className=bad?'error':''};
 const pretty=x=>x==null?'—':Number(x).toLocaleString('ko-KR',{maximumFractionDigits:3});
 const pct=x=>x==null?'—':pretty(x)+'%';
@@ -16,8 +16,10 @@ function btn(text,fn){const e=el('button',text);e.onclick=()=>guard(fn);return e
 async function guard(fn){try{return await fn()}catch(e){status(e.message,true)}}
 const click=(id,fn)=>$(id).onclick=()=>guard(fn);
 function tab(name){
+  document.title='ARGOS Lab · 연구실';
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.dataset.pane===name));
-  document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==name)
+  document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==name);
+  if(name==='data')guard(dm.enter)
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.pane));
 async function api(cmd,args={}){
@@ -71,9 +73,17 @@ function sync(){
  $('fileBlock').hidden=val('source')!=='csv';$('savedBlock').hidden=val('source')!=='saved';
  $('mode').disabled=val('source')==='saved';$('start').disabled=$('days').disabled=val('source')!=='synthetic';
  const desc=info?.projects.find(p=>p.id===val('project'));
- $('inputs').textContent=desc?.inputs?desc.inputs.inputs.map(g=>g.interval+' × '+g.length+'봉 · '+g.fields.join(', ')).join(' / ')+' · 계좌 '+(desc.inputs.account||[]).join(', '):'가격 방향 · 보유 여부';
- $('train').disabled=busy||!expected||(!q&&!desc?.trusted);
+ dm.study(desc);
+ environments.card('studyEnv',desc);
+ const prepared=q||environments.ready(desc);
+ if(!prepared){
+   expected=null;$('spark').replaceChildren();$('splits').replaceChildren();show('raw','')
+ }
+ if(!$('spark').childElementCount)show('dataset',prepared?'미리보기 필요':'환경 준비 필요');
+ $('preview').disabled=busy||!prepared;
+ $('train').disabled=busy||!expected||(!q&&!environments.runnable(desc));
  $('review').textContent=desc?.trusted?'승인한 코드 보기':'프로젝트 검토';
+ if(info)syncExample();
  syncReport()
 }
 $('study').oninput=()=>{expected=null;clearReport();sync()};
@@ -85,10 +95,13 @@ function queue(jobs){
   const request=async cmd=>{await api(cmd,{id:job.id,revision:job.revision});status('요청이 기록됐어요.');await refresh()};
   if(job.status==='running'&&name!=='shared_q')actions.append(btn('정지',()=>request('pause')));
   if(['running','paused','queued'].includes(job.status))actions.append(btn('취소',()=>request('cancel')));
-  if(job.status==='paused')actions.append(btn('재개',async()=>{await preview();await train(job)}));
+  if(job.status==='paused'){
+   const resume=btn('재개',async()=>{await preview();await train(job)});
+   resume.disabled=!environments.jobReady(job.id);actions.append(resume)
+  }
   if(job.status==='succeeded'){
    const open=btn('결과',async()=>{$('run').value=job.id;tab('report');await replay()});
-   open.disabled=busy;open.className='resultLink';actions.append(open)
+   open.disabled=busy||!environments.jobReady(job.id);open.dataset.jobId=job.id;open.className='resultLink';actions.append(open)
   }
   tr.append(el('td',name+' · '+job.id.slice(0,6)),el('td',job.spec.training.seed),el('td',names[job.status]||job.status),actions);box.append(tr)
  }
@@ -99,13 +112,13 @@ async function refresh(){
  options('exampleProject',info.projects.map(p=>[p.id,p.id+' · '+(p.schema===1?'단일':'다종목')+(p.trusted?' ✓':'')]));
  const runs=info.jobs.filter(j=>j.spec.recipe==='synthetic-q.v1'&&j.status==='succeeded').reverse()
    .map(j=>[j.id,j.spec.project.id+' · '+j.id.slice(0,8)]);
- options('exRun',runs);options('exOther',runs);syncExample();
+ options('exRun',runs);options('exOther',runs);
  options('project',[['shared_q','공유 Q'],...info.projects.filter(p=>p.schema===2).map(p=>[p.id,p.id+(p.trusted?' ✓':'')])]);
  const jobs=info.jobs.filter(j=>j.spec.recipe==='portfolio.v1');queue(jobs);
  const previousRun=val('run');
  options('run',jobs.filter(j=>j.status==='succeeded').reverse().map(j=>[j.id,j.spec.project.id+' · '+j.id.slice(0,8)]));
  if(previousRun!==val('run'))clearReport();
- options('saved',store.items.map(d=>[d.id,d.id.slice(0,9)+' · '+d.count+'행']));
+ dm.library(info.datasets);
  $('max').value=store.max_bytes/1e9;$('free').value=store.free_bytes/1e9;$('onFull').value=store.on_full;
  show('imports','CSV 및 외부 입력 경로  '+info.imports);
  show('capacity',pretty(store.bytes)+' 바이트 사용 / '+pretty(store.max_bytes/1e9)+' GB · 여유 '+pretty(store.free/1e9)+' GB');
@@ -114,7 +127,8 @@ async function refresh(){
 }
 async function task(cmd,args={}){
  if(busy)throw Error('현재 작업이 끝날 때까지 기다려 주세요.');
- busy=true;sync();status('실행 중 · '+cmd);
+ environments.check(cmd,args);
+ busy=true;sync();status(cmd==='env_install'?'프로젝트 전용 환경을 준비하고 있어요.':'실행 중 · '+cmd);
  try{
   if(['train','resume','batch_run'].includes(cmd))args.form=form();
   const accepted=await api(cmd,args);observed=accepted.serial;let polls=0;
@@ -128,10 +142,12 @@ async function task(cmd,args={}){
    if(cmd==='train'||cmd==='resume'||cmd==='batch_run'){if(polls++%5===0)await refresh()}
    await new Promise(resolve=>setTimeout(resolve,230))
   }
- }finally{busy=false;document.querySelectorAll('.resultLink').forEach(b=>b.disabled=false);sync()}
+ }finally{busy=false;document.querySelectorAll('.resultLink').forEach(b=>b.disabled=!environments.jobReady(b.dataset.jobId));sync()}
 }
 async function preview(){
+ expected=null;sync();
  const r=recipe(),d=await task('preview',{recipe:r}),s=d.summary;
+ if(JSON.stringify(r)!==JSON.stringify(recipe()))throw Error('설정이 바뀌었습니다. 입력을 다시 확인하세요.');
  expected=d.fingerprint;
  tiles('splits',[['훈련',s.counts.train],['검증',s.counts.validation],['최종 · 미리보기 제외',s.counts.test]]);
  show('dataset',s.rows+'행 · 시계열 입력 '+s.dimension+'개');
@@ -145,8 +161,9 @@ async function train(job){
  }finally{await refresh()}
 }
 function syncReport(){
- const unavailable=busy||!val('run');
- for(const id of ['run','replay','future','timing'])$(id).disabled=unavailable;
+ $('run').disabled=busy||!val('run');
+ const unavailable=busy||!environments.jobReady(val('run'));
+ for(const id of ['replay','future','timing'])$(id).disabled=unavailable;
  $('step').disabled=$('infer').disabled=unavailable||!report||report.id!==val('run')
 }
 function clearReport(){
@@ -202,14 +219,17 @@ for(const [id,cmd] of [['infer','step'],['timing','timing']])click(id,async()=>{
  if(revision===reportRevision)show('trace',r.decision||r.scenarios)
 });
 async function review(id){
- reviewed=await api('review',{id});show('sourceText',JSON.stringify(reviewed.project,null,2)+'\n'+reviewed.source);$('sourceReview').showModal()
+ reviewed=await api('review',{id});
+ show('reviewDeps',environments.format(reviewed.environment?.requirements));
+ show('sourceText',JSON.stringify(reviewed.project,null,2)+'\n'+reviewed.source);$('sourceReview').showModal()
 }
 function syncExample(){
  const p=info.projects.find(p=>p.id===val('exampleProject'));
  $('exampleForm').hidden=p?.schema!==1;$('goStudy').hidden=p?.schema!==2;
- $('runCheck').disabled=$('exTrain').disabled=!p?.trusted;
- $('exReplay').disabled=$('exInfer').disabled=!val('exRun');
- $('exCompare').disabled=!val('exRun')||val('exRun')===val('exOther')
+ environments.card('exampleEnv',p);$('codeView').disabled=!p;
+ $('runCheck').disabled=$('exTrain').disabled=busy||!environments.runnable(p);
+ $('exReplay').disabled=$('exInfer').disabled=busy||!environments.jobReady(val('exRun'));
+ $('exCompare').disabled=busy||!environments.jobReady(val('exRun'))||!environments.jobReady(val('exOther'))||val('exRun')===val('exOther')
 }
 for(const id of ['exampleProject','exRun','exOther'])$(id).onchange=syncExample;
 click('reloadProjects',refresh);click('review',()=>review(val('project')));click('codeView',()=>review(val('exampleProject')));
@@ -222,9 +242,11 @@ click('exInfer',async()=>show('exResult',await task('example_step',{id:val('exRu
 click('exReplay',async()=>show('exResult',await task('example_replay',{id:val('exRun')})));
 click('exCompare',async()=>show('exResult',await task('example_compare',{left:val('exRun'),right:val('exOther')})));
 click('dismiss',()=>$('sourceReview').close());
-click('trust',async()=>{await api('trust',{id:reviewed.project.id,digest:reviewed.project.digest});$('sourceReview').close();await refresh();status('검토한 코드 버전을 승인했어요.')});
-click('saveLimits',async()=>{await api('limits',{max:Math.round(num('max')*1e9),free:Math.round(num('free')*1e9),policy:val('onFull')});await refresh();status('저장 설정을 반영했어요.')});
-click('feed',async()=>show('query',await task('plan',{query:{provider:val('provider'),symbols:csv('tickers'),start:val('from'),end:val('to')}})));
+click('trust',async()=>{
+ const {id,digest}=reviewed.project;
+ try{await api('trust',{id,digest})}finally{$('sourceReview').close()}
+ await refresh();status(environments.needsSetup(id)?'코드를 승인했어요. 환경 관리에서 설치할 패키지를 확인하세요.':'검토한 코드 버전을 승인했어요.')
+});
 function plan(r){planID=r.id;show('planSummary',r.count+'건 · 완료 '+r.completed+'건 · 남은 예산 '+r.remaining_budget+'회');show('batchInfo',r);$('batchRun').disabled=false}
 async function plans(){const list=await task('batch_list');options('batches',[['','계획 선택'],...list.map(p=>[p.id,p.id.slice(0,10)])]);$('batches').value=planID}
 click('estimate',async()=>{plan(await task('batch_plan',{recipes:JSON.parse(val('variants')).map(v=>merge(recipe(),v)),seeds:csv('seeds').map(Number)}));await plans()});
@@ -234,7 +256,7 @@ click('rank',async()=>show('batchInfo',await task('batch_compare',{id:planID})))
 click('stopBatch',async()=>{await api('batch_stop');status('현재 실험이 끝나면 중단합니다.')});
 click('exit',async()=>{
  const s=await api('activity');
- if(s.busy&&!confirm('현재 작업의 저장을 마치고 연구실을 종료할까요? 일괄 실험은 현재 항목까지만 실행됩니다.'))return;
+ if((s.busy||s.collecting)&&!confirm('현재 시세 수집을 중단하고 진행 중인 학습을 마친 뒤 종료할까요? 일괄 실험은 현재 항목까지만 실행됩니다.'))return;
  await api('exit');quitting=true;
  status(s.busy?'현재 작업을 마치고 종료합니다.':'연구실 연결이 종료됐어요. 창을 닫아도 됩니다.')
 });
@@ -266,6 +288,7 @@ async function watch(){
   setTimeout(watch,1200)
  }catch(e){if(!quitting)status('연구실 연결이 종료됐어요. 실행기를 다시 열어 주세요.')}
 }
+environments.init();dm.init();
 guard(async()=>{
  await refresh();const s=await api('activity');activity(s);
  if(s.tray){
@@ -273,6 +296,7 @@ guard(async()=>{
   if(saved){for(const k of fields)if(typeof saved[k]==='string')$(k).value=saved[k];sync()}
   setTimeout(watch,800)
  }
+ if(location.pathname==='/datasets'){tab('data');return}
  if(s.busy||s.closing){status('진행 중인 백그라운드 작업에 연결했어요.');return}
  if(s.control==='resume'){status('이전 실행을 이어갈 수 있어요.');return}
  await plans();await preview()

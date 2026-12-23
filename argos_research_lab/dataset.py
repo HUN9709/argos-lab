@@ -352,6 +352,14 @@ def build(rows, selection=None, spec=None, *, frozen=None, replay=False):
         raise DatasetError("incompatible frozen input contract")
     buckets, slots, decisions = _schedule(cfg, zone, default, spec)
     index, ordered = _index(selected, cfg, slots)
+    # Do not silently shrink an explicitly requested period to a partial
+    # download. Decisions already respect holidays and any selected hours.
+    if decisions:
+        for key, boundary in (("start", decisions[0]), ("end", decisions[-1])):
+            if key in query:
+                for symbol in cfg["symbols"]:
+                    if (symbol, boundary[0]) not in index:
+                        raise DatasetError(f"{symbol}의 {boundary[2]} 시세가 요청 구간을 채우지 못합니다.")
     frames = _frames(cfg, spec, buckets, decisions, index, ordered)
     parts, purged = _split(frames, cfg, frozen is not None and not replay)
     if frozen is None:

@@ -5,6 +5,7 @@
   "entry": "algorithm:Algorithm",
   "engine": "torch",
   "options": {
+    "editable_inputs": true,
     "separable": true,
     "epochs": 2
   },

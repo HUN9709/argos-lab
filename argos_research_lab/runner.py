@@ -29,12 +29,14 @@ def _read(pipe, inbox, limit):
         inbox.put(b"")
 
 
-def invoke(files, request, progress=None, timeout=60, *, runtime=None):
+def invoke(files, request, progress=None, timeout=60, *, runtime=None, environment=None):
     _check_id(request["project"]["id"])
     with TemporaryDirectory(prefix="argos-research-") as tmp:
         snapshot = Path(tmp) / request["project"]["id"]
         snapshot.mkdir()
-        for name in ("algorithm.py", "manifest.json"):
+        for name in ("algorithm.py", "manifest.json", "requirements.txt"):
+            if name == "requirements.txt" and name not in files:
+                continue
             (snapshot / name).write_bytes(files[name])
         env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "SystemDrive") if k in os.environ}
         limit = LIMIT
@@ -45,6 +47,14 @@ def invoke(files, request, progress=None, timeout=60, *, runtime=None):
             limit = 64 * 1024 * 1024
         else:
             cmd = [sys.executable, "-I", "-S", "-B", "-u", str(Path(__file__).with_name("worker.py"))]
+        if environment:
+            script = "tensor_worker.py" if runtime else "worker.py"
+            cmd = [str(environment.python), "-I", "-S", "-B", "-u",
+                   str(Path(__file__).with_name(script)), "--project-env"]
+            if environment.framework:
+                cmd.append(str(environment.framework))
+        elif "requirements.txt" in files:
+            raise WorkerError("프로젝트 전용 환경을 먼저 준비하세요.")
         with subprocess.Popen(cmd, cwd=tmp, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, close_fds=True,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as child:

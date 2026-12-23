@@ -8,6 +8,9 @@ import threading
 import webbrowser
 
 from . import projects
+from .catalog import Catalog
+from .collection import Collection
+from .environments import Approvals
 from .evaluation import evaluate
 from .inference import fixed
 from .study import Studies
@@ -20,6 +23,10 @@ class Desktop:
     def __init__(self, manager):
         self.manager = manager
         self.studies = Studies(manager)
+        self.approvals = Approvals(manager.environments)
+        self.catalog = Catalog(self.studies.store)
+        self.collection = Collection(self.studies.store, self.catalog.keep_temporary, self.catalog.on_saved)
+        self.catalog_lock = threading.Lock()
         self.lock = threading.RLock()
         self.task = {"state": "idle"}
         self.serial = 0
@@ -51,7 +58,7 @@ class Desktop:
             recipe["source"]["path"] = self._path(recipe["source"]["path"], ".csv")
         return recipe
 
-    def info(self):
+    def _projects(self):
         root = self.manager.projects
         catalog = []
         for project in projects.discover(root):
@@ -60,9 +67,36 @@ class Desktop:
                 trusted = True
             except ValueError:
                 trusted = False
-            catalog.append({**project, "trusted": trusted})
-        return dict(projects=catalog, jobs=self.manager.registry.list(), storage=self.studies.store.info(),
-                    imports=str(self.imports))
+            catalog.append({**project, "trusted": trusted,
+                            "environment": self.manager.environments.status(project)})
+        return catalog
+
+    def info(self):
+        storage = self.studies.store.info()
+        return dict(projects=self._projects(), jobs=self.manager.registry.list(), storage=storage,
+                    datasets=self.catalog.items(storage), imports=str(self.imports),
+                    wheels=str(self.manager.environments.wheels))
+
+    def _dataset(self, cmd, args):
+        if cmd == "dataset_create":
+            source = dict(args["source"])
+            if source.get("type") in ("csv", "argos_csv"):
+                source["path"] = self._path(source["path"], ".csv")
+            return self.catalog.create(source)
+        if cmd == "dataset_check":
+            feature_file = args.get("features")
+            return self.catalog.check(args["id"], self._projects(), selection=args.get("selection"),
+                                      inputs=args.get("inputs"), project=args.get("project"), overrides=args.get("overrides"),
+                                      features=self._path(feature_file, ".json") if feature_file else None)
+        if cmd == "dataset_discard":
+            with self.lock:
+                if self.task["state"] == "running" or self.pending:
+                    raise ValueError("실행 중이거나 재개 대기 중인 작업이 있습니다.")
+                self.catalog.discard(args["id"])
+            return {"released": True}
+        if cmd == "dataset_plan":
+            return self.collection.preview(args["query"])
+        raise ValueError("지원하지 않는 데이터셋 동작입니다.")
 
     def progress(self, rid, done, total, metrics):
         with self.lock:
@@ -93,6 +127,7 @@ class Desktop:
             return dict(state=task["state"], cmd=task.get("cmd"), serial=self.serial, busy=busy,
                         tray=self.tray_enabled, closing=self.closing, control=control,
                         pausing=busy and self.pause_requested, done=task.get("done"), total=task.get("total"),
+                        collecting=self.collection.status()["state"] in ("running", "cancelling"),
                         vram=metrics.get("vram") if isinstance(metrics, dict) else None)
 
     def control(self, action):
@@ -117,8 +152,11 @@ class Desktop:
                 self.stop_batch = True
 
         def drain():
+            self.collection.close()
             if worker:
                 worker.join()
+            with self.catalog_lock:
+                self.studies.store.close()
             httpd.shutdown()
 
         threading.Thread(target=drain, name="Lab shutdown", daemon=True).start()
@@ -129,6 +167,8 @@ class Desktop:
             return not self.stop_batch
 
     def _execute(self, cmd, args):
+        if cmd == "env_install":
+            return self.approvals.apply(args["id"], args["token"], args["key"], args.get("confirmed"))
         if cmd == "check":
             from .inspection import check
             return check(self.manager, args["project"])
@@ -230,13 +270,32 @@ class Desktop:
             raise ValueError("종료를 준비하고 있습니다.")
         if cmd == "info":
             return self.info()
+        if cmd == "env_plan":
+            return self.approvals.preview(args["id"], args["source"])
+        if cmd == "collect_status":
+            return self.collection.status()
+        if cmd == "collect_cancel":
+            return self.collection.cancel()
+        if cmd == "collect_start":
+            with self.lock:
+                if self.closing:
+                    raise ValueError("연구실을 종료하고 있습니다.")
+                return self.collection.start(args["token"], args["fingerprint"], args.get("confirmed"))
+        if isinstance(cmd, str) and cmd.startswith("dataset_"):
+            if not self.catalog_lock.acquire(blocking=False):
+                raise ValueError("다른 자료를 확인하고 있습니다. 잠시 후 다시 시도하세요.")
+            try:
+                return self._dataset(cmd, args)
+            finally:
+                self.catalog_lock.release()
         if cmd == "status":
             with self.lock:
                 return self.task.copy()
         if cmd == "review":
             info = projects.describe(self.manager.projects, args["id"])
             files = projects.verified_sources(self.manager.projects, info)
-            return dict(project=info, source=files["algorithm.py"].decode("utf-8"))
+            return dict(project=info, source=files["algorithm.py"].decode("utf-8"),
+                        environment=self.manager.environments.status(info, files))
         if cmd == "trust":
             return projects.trust(self.manager.workspace, self.manager.projects, args["id"], args["digest"])
         if cmd == "limits":
@@ -282,14 +341,21 @@ def server(manager, port=0):
                              "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.end_headers()
+                self.wfile.write(body)
+            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+                # Navigation can close the socket while a background task continues.
+                self.close_connection = True
 
         def do_GET(self):
-            types = {"/": "text/html", "/lab.css": "text/css", "/lab.js": "text/javascript"}
+            types = {"/": "text/html", "/datasets": "text/html",
+                     "/lab.css": "text/css", "/lab.js": "text/javascript",
+                     "/datasets.js": "text/javascript", "/datasets.css": "text/css",
+                     "/environments.js": "text/javascript", "/environments.css": "text/css"}
             if self.headers.get("Host") != host or self.path not in types:
                 return self.send(404, {})
-            file = UI / (self.path[1:] or "index.html")
+            file = UI / ("index.html" if self.path in ("/", "/datasets") else self.path[1:])
             self.send(200, file.read_bytes(), types[self.path])
 
         def do_POST(self):
@@ -320,8 +386,10 @@ def server(manager, port=0):
     return httpd
 
 
-def serve(manager, *, browser=True, tray=False):
+def serve(manager, *, browser=True, tray=False, datasets=False):
     with server(manager) as httpd:
+        if datasets:
+            httpd.url = httpd.url.replace("/#", "/datasets#")
         if tray:
             from .tray import run
             return run(httpd, browser)

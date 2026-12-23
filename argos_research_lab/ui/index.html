@@ -1,15 +1,16 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ARGOS Lab · 연구실</title><link rel="stylesheet" href="lab.css"><script src="lab.js" defer></script></head>
+<title>ARGOS Lab · 연구실</title><link rel="stylesheet" href="lab.css"><link rel="stylesheet" href="datasets.css">
+<link rel="stylesheet" href="environments.css"><script src="datasets.js" defer></script><script src="environments.js" defer></script><script src="lab.js" defer></script></head>
 <body>
 <header><b><i>Λ</i> ARGOS <em>Lab</em></b><span class="safety">● &nbsp;로컬 연구 전용 · 주문 차단</span><button id="exit">종료</button></header>
 <main>
-<nav><button data-pane="study" class="selected">실험 설계</button><button data-pane="report">추론 · 비교</button><button data-pane="batch">일괄 실험</button><button data-pane="data">저장소 · 시세</button><button data-pane="examples">프로젝트 검사</button></nav>
+<nav><button data-pane="study" class="selected">실험 설계</button><button data-pane="data">데이터셋 관리</button><button data-pane="report">추론 · 비교</button><button data-pane="batch">일괄 실험</button><button data-pane="examples">프로젝트 검사</button></nav>
 <div role="status" id="status">연구 환경을 확인하고 있어요.</div>
 <div id="trayPanel" hidden><span id="trayNote"></span> <button id="trayAction" hidden></button></div>
 <section id="study">
 <div class="heading"><div><small>EXPERIMENT</small><h1>실험 설계</h1></div><button id="preview">입력 미리보기</button><button class="primary" id="train" disabled>학습 시작</button></div>
-<div class="split"><article><h2>데이터셋</h2>
+<div class="split"><article><div class="dmTitle"><h2>데이터셋</h2><button id="toData">데이터셋 관리 ↗</button></div>
 <div class="form">
 <label>자료<select id="source"><option value="synthetic">합성 시세</option><option value="csv">CSV 가져오기</option><option value="saved">저장본</option></select></label>
 <label>저장 방식<select id="mode"><option value="temporary">이번 실행만</option><option value="cache">캐시</option><option value="persistent">영구 보관</option></select></label>
@@ -26,7 +27,8 @@
 <label>보유 정책<select id="session"><option value="carry">이월</option><option value="intraday">당일 청산</option></select></label>
 <label>학습 순서<select id="sampler"><option value="sequential">시간순</option><option value="random_symbol">임의 종목</option><option value="random_window">연속 구간 무작위</option></select></label>
 <label>장치<select id="device"><option value="cpu">CPU</option><option value="cuda">GPU · CUDA</option></select></label>
-</div><p id="inputs"></p><button id="review">프로젝트 검토</button>
+</div><p id="inputs"></p><div class="controls"><button id="editStudy" disabled>입력 규격 편집</button><button id="review">프로젝트 검토</button></div>
+<div id="studyEnv" hidden class="envCard"><div><b>프로젝트 환경</b><span class="envBadge"></span></div><p></p><button id="studyEnvironment">환경 관리</button></div>
 <details><summary>레시피 세부 설정</summary><p>비용·세션·입력·선택 정보 등 JSON 항목을 위 설정에 병합합니다.</p><textarea id="extra" rows="6">{"account":{"capital":100000,"fee_bps":10,"tax_bps":20}}</textarea></details>
 </article>
 <div class="stack"><article><h2>학습 입력 <span id="dataset"></span></h2><div id="splits" class="tiles"></div><div id="spark"></div>
@@ -50,19 +52,63 @@
 <div class="form"><label>시드 목록<input id="seeds" value="42,43"></label><label>저장한 계획<select id="batches"></select></label></div>
 <textarea id="variants" rows="3">[{}]</textarea><div class="controls"><button id="retry">실패 항목 재시도</button><button id="rank">공통 조건 비교</button></div>
 <div id="planSummary"></div><pre id="batchInfo"></pre></article></section>
-<section id="data" hidden><div class="heading"><div><small>DATA</small><h1>저장소 · 시세</h1></div></div>
-<div class="split"><article><h2>시세 저장 한도</h2><p id="capacity"></p><div class="form"><label>상한 GB<input id="max" type="number"></label><label>남길 공간 GB<input id="free" type="number"></label><label>한도 도달 시<select id="onFull"><option value="oldest">오래된 캐시부터</option><option value="stop">신규 저장 중지</option></select></label><button id="saveLimits">설정 저장</button></div><p id="imports"></p><div id="versions"></div></article>
-<article><h2>조회 계획</h2><p>예상 범위만 계산합니다. 인증이나 외부 요청은 하지 않습니다.</p><div class="form">
-<label>공급자<select id="provider"><option value="kiwoom_kr">키움 국내</option><option value="kiwoom_us">키움 미국</option><option value="alpaca">Alpaca</option></select></label>
-<label>종목<input id="tickers" value="005930"></label><label>시작일<input id="from" type="date" value="2025-03-04"></label><label>종료일<input id="to" type="date" value="2025-03-04"></label></div>
-<button id="feed">조회 예상량</button><pre id="query"></pre></article></div>
+<section id="data" hidden><div class="heading"><div><small>DATASET MANAGER</small><h1>데이터셋 관리</h1></div>
+<button id="dmOpen">새 창에서 열기 ↗</button><button id="dmLimits">저장소 설정</button></div>
+<div class="dmGrid">
+<article class="dmBuilder"><h2>새 데이터셋</h2>
+<div class="dmTabs"><button class="chosen" data-kind="broker">증권사 API</button><button data-kind="csv">CSV</button><button data-kind="synthetic">합성 시세</button></div>
+<div id="dmRequest">
+<div class="form">
+<label class="wide" data-source="broker">공급자<select id="provider"><option value="kiwoom_kr">키움 국내 모의 · KRX</option><option value="kiwoom_us">키움 미국 모의</option><option value="alpaca">Alpaca Paper · IEX</option></select></label>
+<label data-source="synthetic">시장<select id="dmMarket"><option value="KR">국내 주식</option><option value="US">미국 주식</option></select></label>
+<label id="dmExchangeBox">거래소<select id="dmExchange"><option>KRX</option></select></label>
+<label data-source="broker synthetic">원본 주기<select id="dmInterval"></select></label>
+<label class="wide" data-source="broker synthetic">종목 코드 · 쉼표로 구분<input id="tickers" value="005930" autocomplete="off"></label>
+<label data-source="broker synthetic">시작일<input id="from" type="date" value="2025-03-04"></label><label data-source="broker">종료일<input id="to" type="date" value="2025-03-04"></label>
+<label data-source="synthetic">거래일 수<input id="dmDays" type="number" min="1" max="10000" value="8"></label>
+<label class="wide" data-source="csv">파일 형식<select id="dmFormat"><option value="csv">Lab · 봉 종료 시각 ts</option><option value="argos_csv">ARGOS 국내 · date, time</option></select></label>
+<label data-source="csv" class="wide">imports 폴더의 CSV 파일명<input id="dmFile" placeholder="prices.csv"></label>
+<div class="wide" data-source="csv"><p id="dmCsvHint"></p><p id="imports"></p></div>
+<label data-source="broker">최대 조회 페이지<input id="dmPages" type="number" min="1" max="1000" value="50"></label>
+<label>저장 방식<select id="dmMode"><option value="temporary">앱 종료까지</option><option value="cache">캐시</option><option value="persistent">영구 보관</option></select></label></div>
+<div data-source="broker"><details><summary>저장본 재사용 · 휴장일 설정</summary>
+<label>같은 공급자의 저장본<select id="dmExisting"></select></label>
+<label>휴장일 · 쉼표로 구분<input id="dmClosed" placeholder="YYYY-MM-DD"></label>
+<label>단축장 · 현지 시각 (JSON)<textarea id="dmHours" rows="2" placeholder='{"2025-07-03":["09:30","13:00"]}'></textarea></label></details>
+<p id="dmNotice"></p></div></div>
+<button class="primary" id="feed">조회 예상량 확인</button>
+<div id="dmEstimate" hidden><div id="dmPlanTiles" class="tiles"></div><p id="dmEstimateNote"></p><button id="dmAuthorize" class="primary">수집 범위 검토</button>
+<details><summary>조회 계획 상세</summary><pre id="query"></pre></details></div>
+<div id="dmProgress" hidden><progress id="dmBar"></progress><p role="status" id="dmState"></p><button id="dmCancel">수집 중단</button></div>
+</article>
+<div class="stack">
+<article><div class="dmTitle"><h2>내 데이터셋 <span id="dmCount"></span></h2><button id="dmRefresh">목록 갱신</button></div>
+<div class="scroll" id="dmList"></div>
+<div id="dmEmpty" hidden><b>아직 만든 데이터셋이 없어요.</b><p>증권사 시세를 수집하거나 합성 시세로 입력 규격을 시험해 보세요.</p><button id="dmDemo">합성 시세 설정</button></div>
+<div id="dmUsage"></div><p id="capacity"></p></article>
+<article id="dmInspect"><div class="dmTitle"><h2>알고리즘 호환성</h2><span id="dmRef"></span></div>
+<div id="dmGuide"><p>데이터셋을 선택하면 프로젝트별 입력 주기와 학습·검증·평가에 쓸 수 있는 시점 수를 확인할 수 있어요.</p></div>
+<div id="dmDetails" hidden>
+<div class="tiles" id="dmSummary"></div><p id="dmNote"></p><details hidden id="dmGaps"><summary>종목별 누락 내역</summary><div id="dmGapTable" class="scroll"></div></details>
+<div id="dmSelection">
+<div class="form"><label>판단 주기<select id="dmDecision"></select></label>
+<label>거래 시간<select id="dmSession"><option value="full">원본 세션</option><option value="continuous">국내 09:00~15:20</option></select></label></div>
+<details><summary>종목 · 기간 · 외부 입력 설정</summary><div class="form">
+<label class="wide">사용할 종목<input id="dmSymbols"></label><label>사용 시작일<input type="date" id="dmStart"></label><label>사용 종료일<input type="date" id="dmEnd"></label>
+<label>학습 종료일 · 선택<input type="date" id="dmTrainEnd"></label><label>검증 종료일 · 선택<input type="date" id="dmValEnd"></label>
+<label>보유 정책<select id="dmHold"><option value="carry">이월</option><option value="intraday">당일 청산</option></select></label>
+<label>외부 입력 파일 · 선택<input id="dmFeatures" placeholder="imports 폴더의 JSON"></label></div></details></div>
+<div class="dmTitle"><p id="dmCheckState" role="status"></p><button id="dmCheck">다시 검사</button></div>
+<div id="dmMatches"></div></div></article>
+</div></div>
 </section>
 <section id="examples" hidden>
 <div class="heading"><div><small>PROJECTS</small><h1>프로젝트 검사</h1></div><button id="reloadProjects">목록 갱신</button></div>
 <div class="split"><article><h2>코드 검토와 재현성 확인</h2>
 <label>프로젝트<select id="exampleProject"></select></label>
 <p>승인한 코드로 임시 학습, 저장과 복원, 재생을 검사합니다. 검사는 연구 이력에 남지 않습니다.</p>
-<button id="codeView">코드 검토</button> <button class="primary" id="runCheck">검사 실행</button>
+<div class="controls"><button id="codeView">코드 검토</button> <button class="primary" id="runCheck" disabled>검사 실행</button></div>
+<div id="exampleEnv" class="envCard" hidden><div><b>프로젝트 환경</b><span class="envBadge"></span></div><p></p><button id="manageEnvironment">환경 관리</button></div>
 <hr><div id="exampleForm"><h2>단일 종목 합성 실험</h2>
 <div class="form"><label>시드<input id="exSeed" type="number" value="42"></label><label>회차<input id="exEpochs" type="number" value="5" min="1"></label></div>
 <button id="exTrain">학습 및 저장</button></div><p id="goStudy" hidden>다종목 학습은 실험 설계 탭에서 실행하세요.</p>
@@ -75,5 +121,35 @@
 </section>
 <footer>ARGOS Lab &nbsp; / &nbsp; 탐색용 연구 환경 &nbsp;·&nbsp; 합성 실험으로 실제 수익성을 판단할 수 없습니다.</footer>
 </main>
-<dialog id="sourceReview"><h2>신뢰할 프로젝트 검토</h2><p>검토한 코드만 승인하세요. 같은 PC에서 Python이 실행됩니다.</p><pre id="sourceText"></pre><button id="dismiss">닫기</button><button class="primary" id="trust">이 버전 승인</button></dialog>
+<dialog id="dmApproval"><small>READ ONLY</small><h2>모의 시세 수집 확인</h2><div id="dmScope"></div><p>ARGOS 기본 프로필의 모의 키를 사용합니다. 계좌·잔고 조회와 주문은 실행하지 않습니다.</p><div class="controls"><button id="dmBack">돌아가기</button><button class="primary" id="dmStartJob">이 범위로 한 번 수집</button></div></dialog>
+<dialog id="dmStorage"><h2>저장소 설정</h2><p>상한에 도달하면 보호되지 않은 캐시만 오래된 시세부터 정리합니다. 사용 중인 자료와 영구 보관본은 유지됩니다.</p>
+<div class="form"><label>상한 GB<input id="max" type="number" min="1"></label><label>남길 공간 GB<input id="free" type="number" min="1"></label><label>한도 도달 시<select id="onFull"><option value="oldest">오래된 캐시부터</option><option value="stop">신규 저장 중지</option></select></label><button id="saveLimits" class="primary">설정 저장</button></div><p id="dmStorageError"></p><div class="scroll" id="versions"></div><button id="dmCloseStorage">닫기</button></dialog>
+<dialog id="dmEditor"><small>INPUTS</small><h2 id="dmEditTitle"></h2><p>이 실험에 쓸 입력을 편집합니다. 승인한 프로젝트의 기본 규격은 유지됩니다.</p>
+<div id="dmGroups"></div><button id="dmAdd">+ 주기 추가</button><hr><h2>계좌 입력</h2><div id="dmAccount" class="dmChecks"></div><p id="dmWidth"></p><p role="alert" id="dmEditError"></p>
+<div class="controls"><button id="dmReset">기본값 복원</button><button id="dmCancelEdit">취소</button><button class="primary" id="dmApply">규격 적용</button></div></dialog>
+<dialog id="sourceReview" aria-labelledby="sourceHeading"><h2 id="sourceHeading">신뢰할 프로젝트 검토</h2>
+<p>승인한 Python 코드는 이 PC에서 실행됩니다. 패키지 설치는 별도로 승인합니다.</p>
+<b>요청한 패키지</b><pre id="reviewDeps"></pre>
+<b>manifest.json · algorithm.py</b><pre id="sourceText"></pre><button id="dismiss">닫기</button><button class="primary" id="trust">이 버전 승인</button></dialog>
+<dialog id="envDialog" aria-labelledby="envTitle">
+<small>PYTHON</small>
+<div class="envHeading"><h2 id="envTitle">프로젝트 환경</h2><span id="envBadge" class="envBadge"></span></div>
+<p id="envDescription"></p>
+<div id="envFacts"></div>
+<details id="envFramework"><summary>공통 학습 라이브러리</summary><pre id="envBasePins"></pre></details>
+<h3>요청한 패키지 <span>requirements.txt</span></h3><pre id="envRequirements"></pre>
+<details id="envResolved"><summary>설치된 패키지와 버전</summary><pre id="envPackages"></pre></details>
+<div id="envSetup" hidden>
+<hr><label>설치 출처<select id="envSource"><option value="offline">오프라인 · 로컬 휠 파일</option><option value="pypi">온라인 · PyPI</option></select></label>
+<p id="envSourceNote"></p><pre id="envWheelhouse"></pre>
+<button id="envPlan">설치 계획 확인</button>
+<div id="envConfirmation" hidden>
+<h3>설치할 환경</h3><div id="envSummary"></div>
+<details id="envWheelList"><summary>로컬 휠 후보와 SHA-256 지문</summary><pre id="envWheels"></pre></details>
+<p>설치 중 필요한 추가 의존성도 함께 설치합니다. 휠 파일만 사용하며 설치가 끝나면 확정된 버전을 확인할 수 있습니다. 이 계획은 5분간 한 번만 유효합니다.</p>
+<label class="envConsent"><input id="envConsent" type="checkbox">선택한 출처에서 이 프로젝트의 패키지와 추가 의존성을 설치하는 데 동의합니다.</label>
+</div></div>
+<p id="envStatus" role="status"></p>
+<div class="controls envActions"><button id="envClose">닫기</button><button id="envReview" hidden>코드 검토</button><button id="envInstall" class="primary" hidden disabled>승인하고 설치</button></div>
+</dialog>
 </body></html>

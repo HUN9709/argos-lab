@@ -16,6 +16,8 @@ import sys
 import tempfile
 from types import ModuleType
 
+from . import pins
+
 
 class ProjectError(ValueError):
     """Invalid declaration, source, trust decision or project layout."""
@@ -23,6 +25,7 @@ class ProjectError(ValueError):
 
 _MANIFEST = "manifest.json"
 _SOURCE = "algorithm.py"
+_REQUIREMENTS = "requirements.txt"
 _LIMIT = 16 * 1024
 _ID = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 _VERSION = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
@@ -59,11 +62,11 @@ def _check_path(path: Path, *, directory: bool, create: bool = False) -> None:
             raise ProjectError("expected a regular file with no aliases")
 
 
-def _read(path: Path, size: int) -> bytes:
+def _read(path: Path, size: int, *, allow_empty=False) -> bytes:
     _check_path(path, directory=False)
     with path.open("rb") as stream:
         data = stream.read(size + 1)
-    if not data or len(data) > size:
+    if (not data and not allow_empty) or len(data) > size:
         raise ProjectError(f"empty or oversized {path.name}")
     return data
 
@@ -110,10 +113,32 @@ def _parse(data: bytes, *, pinned: bool = False) -> dict:
 
 def _digest(files: dict[str, bytes]) -> str:
     digest = hashlib.sha256()
-    for name in (_MANIFEST, _SOURCE):
+    for name in (_MANIFEST, _SOURCE, _REQUIREMENTS):
+        # An absent dependency file preserves the original two-file digest.
+        # Even an empty file, when present, contributes its own length prefix.
+        if name == _REQUIREMENTS and name not in files:
+            continue
         digest.update(len(files[name]).to_bytes(8, "big"))
         digest.update(files[name])
     return digest.hexdigest()
+
+
+def dependencies(files: dict[str, bytes]) -> list[str]:
+    """Read the approved snapshot, never a mutable path or a pip configuration."""
+    try:
+        return pins.parse(files.get(_REQUIREMENTS, b""))
+    except ValueError as exc:
+        raise ProjectError(str(exc)) from exc
+
+
+def dependency_map(files: dict[str, bytes]) -> dict[str, str]:
+    """Map direct distribution names to top-level Python import names."""
+    names = (pin.split("==", 1)[0] for pin in dependencies(files))
+    return {name: pins.import_name(name) for name in names}
+
+
+def dependency_imports(files: dict[str, bytes]) -> set[str]:
+    return set(dependency_map(files).values())
 
 
 def _scan(root: Path, selected: str | None = None) -> tuple[list[dict], dict[str, bytes]]:
@@ -131,10 +156,13 @@ def _scan(root: Path, selected: str | None = None) -> tuple[list[dict], dict[str
                 _check_path(folder, directory=False)
                 continue
             _check_path(folder, directory=True)
-            if {file.name for file in folder.iterdir()} != {_MANIFEST, _SOURCE}:
-                raise ProjectError("each project must contain only manifest.json and algorithm.py")
+            names = {file.name for file in folder.iterdir()}
+            if names - {_REQUIREMENTS} != {_MANIFEST, _SOURCE}:
+                raise ProjectError("expected manifest.json, algorithm.py and optional requirements.txt")
             files = {_MANIFEST: _read(folder / _MANIFEST, _LIMIT),
                      _SOURCE: _read(folder / _SOURCE, 1024 * 1024)}
+            if _REQUIREMENTS in names:
+                files[_REQUIREMENTS] = _read(folder / _REQUIREMENTS, pins.MAX_BYTES, allow_empty=True)
             info = _parse(files[_MANIFEST])
             if info["id"] in ids:
                 raise ProjectError("duplicate project id")
@@ -165,7 +193,7 @@ def describe(root: Path, project_id: str) -> dict:
     return _selected(root, project_id)[0]
 
 
-def _inspect(source: bytes, *, tensor=False) -> None:
+def _inspect(source: bytes, *, tensor=False, imports=()) -> None:
     """Reject broken entry declarations and unprovided dependencies without imports."""
     try:
         tree = ast.parse(source.decode("utf-8"), filename=_SOURCE)
@@ -184,8 +212,9 @@ def _inspect(source: bytes, *, tensor=False) -> None:
         for name in names:
             if tensor and name in ("argos_research_lab.tensor", "torch", "torch.nn"):
                 continue
-            if name != "argos_research_lab.learning" and name.split(".")[0] not in sys.stdlib_module_names:
-                raise ProjectError("only the standard library and argos_research_lab.learning are supported")
+            top = name.split(".")[0]
+            if name != "argos_research_lab.learning" and top not in sys.stdlib_module_names and top not in imports:
+                raise ProjectError("algorithm.py에 허용되지 않았거나 requirements.txt에 없는 모듈이 있습니다.")
 
 
 def verified_sources(root: Path, description: dict) -> dict[str, bytes]:
@@ -194,7 +223,7 @@ def verified_sources(root: Path, description: dict) -> dict[str, bytes]:
     info, files = _selected(root, description["id"])
     if description != info:
         raise ProjectError("project declaration or digest changed")
-    _inspect(files[_SOURCE], tensor=description.get("engine") == "torch")
+    _inspect(files[_SOURCE], tensor=description.get("engine") == "torch", imports=dependency_imports(files))
     return files
 
 
@@ -207,7 +236,7 @@ def trust(workspace: Path, root: Path, project_id: str, expected_digest: str) ->
     info, files = _selected(root, project_id)
     if info["digest"] != expected_digest:
         raise ProjectError("project digest differs from reviewed digest")
-    _inspect(files[_SOURCE], tensor=info.get("engine") == "torch")
+    _inspect(files[_SOURCE], tensor=info.get("engine") == "torch", imports=dependency_imports(files))
     path = _record(workspace, project_id)
     try:
         _check_path(path.parent, directory=True, create=True)

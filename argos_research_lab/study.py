@@ -82,6 +82,8 @@ class Studies:
 
     @contextmanager
     def prepare(self, recipe, *, frozen=None, replay=False):
+        from .compatibility import dimension_limit, effective_inputs
+
         _keys(recipe, ("source", "selection", "inputs", "account", "training", "budget", "project", "limits", "features"))
         source = recipe.get("source", {})
         if type(source) is not dict:
@@ -92,11 +94,13 @@ class Studies:
             project = describe(self.manager.projects, recipe["project"])
             if project["schema"] != 2:
                 raise ValueError("다종목 프로젝트가 필요합니다.")
-            if "inputs" in recipe and recipe["inputs"] != project["inputs"]:
-                raise ValueError("프로젝트 입력 규격이 일치하지 않습니다.")
+        inputs = effective_inputs(project, recipe)
         if project.get("engine") == "torch":
             from .training import parameters
             params, limits, device = parameters(project, recipe.get("training", {}), recipe.get("limits", {}))
+            from .projects import verified_sources
+            files = verified_sources(self.manager.projects, project)
+            device["project"] = self.manager.environments.resolve(project, files).lock
         else:
             params = _training(recipe.get("training", {}))
             limits, device = {}, {}
@@ -106,12 +110,13 @@ class Studies:
             if selection.get("intraday", intraday) is not intraday:
                 raise ValueError("계좌와 입력의 일중 청산 설정이 다릅니다.")
             selection["intraday"] = intraday
-            inputs = project.get("inputs", recipe.get("inputs"))
             if recipe.get("features"):
                 from .features import build
                 data = build(rows, selection, inputs, features=recipe["features"], frozen=frozen, replay=replay)
             else:
                 data = dataset.build(rows, selection, inputs, frozen=frozen, replay=replay)
+            if project.get("engine") == "torch":
+                dimension_limit(data["summary"]["dimension"])
             spans = {}
             for name in ("train", "validation", "test"):
                 frames = data.get(name, [])

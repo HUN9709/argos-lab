@@ -16,10 +16,10 @@ Q와 PPO를 구현할 때는 [강화학습 알고리즘 개발 지침](../RL_ALG
 
 schema 1 과제에는 Python 표준 라이브러리와 argos_research_lab.learning만 필요하다. CPU에서 키, 계좌, 다운로드 없이 합성 자료로 완료할 수 있다.
 
-## 2. 폴더와 두 파일을 만든다
+## 2. 폴더와 필수 두 파일을 만든다
 
 1. 기존 ID와 겹치지 않게 소문자로 시작하는 1~64자의 영문 소문자·숫자·밑줄·하이픈 조합을 쓴다. Windows 장치명은 제외한다.
-2. 프로젝트 디렉터리에는 UTF-8 BOM 없는 manifest.json과 algorithm.py만 둔다. 링크, 추가 파일, 하위 디렉터리, 바이트코드 캐시는 거부된다. 직접 import해서 검사하면 캐시가 생길 수 있다.
+2. 프로젝트 디렉터리에는 UTF-8 BOM 없는 manifest.json과 algorithm.py를 둔다. 추가 패키지가 있으면 [환경 지침](../ENVIRONMENTS.md)에 따라 requirements.txt에 정확한 버전을 적고 코드 검토 후 별도로 설치를 승인한다. 링크, 추가 파일, 하위 디렉터리, 바이트코드 캐시는 거부된다. 직접 import해서 검사하면 캐시가 생길 수 있다.
 3. schema 1의 선언 예시는 다음과 같다. 폴더명도 my_policy로 맞춘다.
 
 ~~~json
@@ -51,7 +51,7 @@ class Algorithm(RLAlgorithmBase):
 
 Lab 루트에서 CLI를 쓴다. 소스판은 python -B -m argos_research_lab, Windows 설치본은 ArgosLab.exe다. 두 실행기 모두 명령 앞에 --workspace와 --projects를 받을 수 있다. 설치본에는 기존 실행기를 그대로 사용하고 외부 프로젝트 폴더를 지정하면 된다.
 
-1. 개발 지침의 PowerShell 블록으로 임시 작업 공간을 준비한다. projects에서 새 ID와 기본 basic을 찾고, 두 파일을 검토하고, 실제 지문으로 trust와 check를 각각 실행한다.
+1. 개발 지침의 PowerShell 블록으로 임시 작업 공간을 준비한다. projects에서 새 ID와 기본 basic을 찾고, 모든 프로젝트 파일을 검토하고, 실제 지문으로 trust와 check를 각각 실행한다.
 2. 두 프로젝트를 같은 seed, epochs, cost-bps로 register하고 응답 id와 revision으로 run한다. check의 임시 실행 ID는 실제 실험에 쓰지 않는다.
 3. 새 프로세스에서 show, infer --step 7, replay, compare를 호출한다. 변경된 가중치 수가 양수이고 단건 판단이 재생의 여덟 번째 판단과 일치하며 비교에 양쪽 ID가 모두 있어야 한다. check에서 중지·재개와 연속 학습의 일치도 확인한다.
 4. 실패하면 원인을 고치고 변경된 소스를 다시 검토한다. 입력·원장·기준 전략·테스트 기대값을 바꿔 결과를 맞추지 않는다. 훈련 결과, 체크포인트, 시세 원본, 키는 프로젝트 폴더나 Git에 넣지 않는다.

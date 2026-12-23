@@ -1,6 +1,13 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-*/
+environments/
+wheels/
+wheelhouse/
+*.whl
+env.*
+logs/
 .pytest_cache/
 build/
 dist/

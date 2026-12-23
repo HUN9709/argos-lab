@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 import unittest
 from urllib.request import build_opener, ProxyHandler, Request
 
@@ -141,6 +142,97 @@ class Portable(unittest.TestCase):
         self.assertEqual(history, previous("history", rid))
         self.assertEqual(replay, previous("replay", rid))
         self.assertEqual({rid, new["id"]}, {item["id"] for item in previous("list")})
+
+
+    def test_07_dataset_window_register_plugin_edit_train_and_replay(self):
+        projects = self.home / "projects"
+        project = projects / "lab_sample"
+        projects.mkdir(parents=True)
+        before = fingerprint(self.app)
+        env = dict(self.env, ARGOS_LAB_PYTHON=os.environ["ARGOS_LAB_PYTHON"])
+        no_proxy = build_opener(ProxyHandler({})).open
+        with subprocess.Popen([self.exe, "--workspace", self.home, "--projects", projects,
+                               "ui", "--datasets", "--no-browser"], cwd=self.folder, env=env,
+                              stdout=subprocess.PIPE) as proc:
+            url, token = proc.stdout.readline().decode().strip().split("/datasets#")
+
+            def post(cmd, **kwargs):
+                request = Request(url+"/api", json.dumps(dict(cmd=cmd, **kwargs)).encode(),
+                                  {"Content-Type":"application/json", "Origin":url, "X-Lab":token})
+                with no_proxy(request, timeout=30) as response:
+                    return json.load(response)
+
+            def work(cmd, **kwargs):
+                started = post(cmd, **kwargs)
+                until = time.monotonic() + 120
+                while time.monotonic() < until:
+                    state = post("status")
+                    self.assertEqual(started["serial"], state["serial"])
+                    if state["state"] != "running":
+                        self.assertEqual("done", state["state"], state.get("error"))
+                        return state["result"]
+                    time.sleep(.15)
+                self.fail("dataset window job timeout")
+
+            try:
+                for path in ("/datasets", "/datasets.js", "/datasets.css"):
+                    with no_proxy(url+path, timeout=10) as response:
+                        self.assertTrue(response.read())
+                self.assertFalse(post("info")["projects"])
+                shutil.copytree(self.app / "projects/ppo", project)
+                manifest = project / "manifest.json"
+                declaration = json.loads(manifest.read_text("utf-8"))
+                declaration["id"] = project.name
+                manifest.write_text(json.dumps(declaration), "utf-8")
+                info, = post("info")["projects"]
+                self.assertFalse(info["trusted"])
+                reviewed = post("review", id=project.name)
+                post("trust", id=project.name, digest=reviewed["project"]["digest"])
+                ref = post("dataset_create", source=dict(type="synthetic", symbols=["AAA","BBB"], days=4,
+                                                         interval="5m", mode="persistent"))["id"]
+                inputs = dict(schema=1, account=["cash", "equity", "held"],
+                              inputs=[dict(interval="5m", fields=["close","volume"], length=3, dimension=6),
+                                      dict(interval="1h", fields=["high"], length=1, dimension=1)])
+                check = post("dataset_check", id=ref, overrides={project.name:inputs})
+                verified = next(p for p in check["algorithms"] if p["id"] == project.name)
+                self.assertTrue(verified["compatible"])
+                self.assertEqual(7, verified["dimension"])
+                recipe = dict(project=project.name, inputs=inputs, selection=check["selection"],
+                              source=dict(type="saved", id=ref), training=dict(epochs=1, device="cpu"))
+                preview = work("preview", recipe=recipe)
+                job = work("train", recipe=recipe, expected=preview["fingerprint"])
+                self.assertEqual("succeeded", job["status"])
+                replay = work("replay", id=job["id"], recipe=recipe)
+                self.assertEqual(project.name, replay["name"])
+                self.assertTrue(replay["policy"]["decisions"])
+                self.assertEqual(preview["fingerprint"], replay["fingerprint"])
+            finally:
+                post("exit")
+                self.assertEqual(proc.wait(timeout=15), 0)
+        self.assertEqual(before, fingerprint(self.app))
+
+
+    def test_08_private_wheels_without_system_python_or_network(self):
+        from tests.test_environments import fixture
+        fixture(self.home, "portable_policy", "1.0")
+        args = ["--projects", self.home / "projects"]
+        env = {k: v for k, v in self.env.items() if k != "USERPROFILE"}
+        def cli(*command, **kwargs):
+            return self.cli(*args, *command, env=env, **kwargs)
+        project, = cli("projects")
+        name = project["id"]
+        cli("trust", name, "--digest", project["digest"])
+        self.assertFalse(cli("env-status", name)["ready"])
+        self.assertIn("error", cli("register", name, bad=True))
+        plan = cli("env-plan", name)
+        self.assertEqual(plan["source"], "offline")
+        result = cli("env-install", name, "--approve", plan["approval"])
+        self.assertEqual(result["packages"], ["labhelper==1.0", "labtestpkg==1.0"])
+        self.assertTrue(cli("check", name)["ok"])
+        job = cli("register", name, "--epochs", "2")
+        done = cli("run", job["id"], "--revision", str(job["revision"]))
+        self.assertEqual("succeeded", done["status"])
+        self.assertEqual(16, len(cli("replay", job["id"])["decisions"]))
 
 
 if __name__ == "__main__":
