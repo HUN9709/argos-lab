@@ -1,2 +1,2 @@
-"""ARGOS Lab. Local synthetic research only."""
-__version__ = "0.2.0"
+"""ARGOS Lab. Offline strategy research without an order interface."""
+__version__ = "0.10.0"

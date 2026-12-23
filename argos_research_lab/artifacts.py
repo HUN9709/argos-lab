@@ -7,6 +7,8 @@ import re
 from tempfile import NamedTemporaryFile
 from .projects import _check_path
 
+MAX_BYTES = 32 * 1024 * 1024
+
 
 def encode(value):
     return json.dumps(value, allow_nan=False, sort_keys=True, separators=(",", ":")).encode("ascii")
@@ -30,7 +32,7 @@ class Artifacts:
     def save(self, run, kind, payload):
         path = self._path(run, kind)
         data = encode(dict(schema=1, id=run["id"], kind=kind, spec=digest(run["spec"]), payload=payload))
-        if len(data) > 4194304:
+        if len(data) > MAX_BYTES:
             raise ValueError("저장 한도를 초과했습니다.")
         with NamedTemporaryFile(dir=self.root, delete=False) as stream:
             tmp = Path(stream.name)
@@ -49,8 +51,8 @@ class Artifacts:
         path = self._path(run, kind)
         _check_path(path, directory=False)
         with path.open("rb") as source:
-            data = source.read(4194305)
-        if len(data) > 4194304 or sha256(data).hexdigest() != run["detail"].get(kind):
+            data = source.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES or sha256(data).hexdigest() != run["detail"].get(kind):
             raise ValueError("저장 파일의 지문이 일치하지 않습니다.")
         value = json.loads(data)
         result = value.pop("payload")

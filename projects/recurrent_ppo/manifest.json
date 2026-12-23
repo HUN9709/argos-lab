@@ -1,0 +1,30 @@
+{
+  "schema": 2,
+  "id": "recurrent_ppo",
+  "version": "1.0.0",
+  "entry": "algorithm:Algorithm",
+  "engine": "torch",
+  "options": {
+    "separable": true,
+    "epochs": 2
+  },
+  "inputs": {
+    "schema": 1,
+    "inputs": [
+      {
+        "interval": "5m",
+        "fields": [
+          "close",
+          "volume"
+        ],
+        "length": 2,
+        "required": true,
+        "dimension": 4
+      }
+    ],
+    "account": [
+      "cash",
+      "held"
+    ]
+  }
+}

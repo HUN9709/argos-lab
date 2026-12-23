@@ -211,6 +211,11 @@ class _Market:
                 "fills": self.fills}
 
 
+# Public v1 hooks. Example trainers share the exact execution and state conventions.
+SyntheticMarket = _Market
+state_offset = _offset
+
+
 class TrainerBase:
     """기본 Q 학습기. 합성 구간의 끝은 에피소드 종료로 처리한다."""
 

@@ -77,11 +77,17 @@ def _unique(pairs: list[tuple]) -> dict:
 
 def _validate(value: dict, *, pinned: bool) -> dict:
     keys = {"schema", "id", "version", "entry"}
+    if isinstance(value, dict) and value.get("schema") == 2:
+        keys.update({"inputs", "engine", "options"})
+        if (value.get("engine") not in ("portfolio", "torch")
+                or type(value.get("options")) is not dict or type(value.get("inputs")) is not dict
+                or value["inputs"].get("schema") != 1 or not value["inputs"].get("inputs")):
+            raise ProjectError("invalid market project declaration")
     if pinned:
         keys.add("digest")
     if type(value) is not dict or set(value) != keys:
         raise ProjectError("unexpected project fields")
-    if type(value["schema"]) is not int or value["schema"] != 1:
+    if type(value["schema"]) is not int or value["schema"] not in (1, 2):
         raise ProjectError("unsupported project schema")
     _check_id(value["id"])
     if not isinstance(value["version"], str) or not _VERSION.fullmatch(value["version"]):
@@ -120,6 +126,10 @@ def _scan(root: Path, selected: str | None = None) -> tuple[list[dict], dict[str
     try:
         _check_path(root, directory=True)
         for folder in sorted(root.iterdir()):
+            if folder.name == "AGENTS.md":
+                # Developer instructions live next to projects, never in a worker snapshot.
+                _check_path(folder, directory=False)
+                continue
             _check_path(folder, directory=True)
             if {file.name for file in folder.iterdir()} != {_MANIFEST, _SOURCE}:
                 raise ProjectError("each project must contain only manifest.json and algorithm.py")
@@ -155,7 +165,7 @@ def describe(root: Path, project_id: str) -> dict:
     return _selected(root, project_id)[0]
 
 
-def _inspect(source: bytes) -> None:
+def _inspect(source: bytes, *, tensor=False) -> None:
     """Reject broken entry declarations and unprovided dependencies without imports."""
     try:
         tree = ast.parse(source.decode("utf-8"), filename=_SOURCE)
@@ -172,6 +182,8 @@ def _inspect(source: bytes) -> None:
         else:
             continue
         for name in names:
+            if tensor and name in ("argos_research_lab.tensor", "torch", "torch.nn"):
+                continue
             if name != "argos_research_lab.learning" and name.split(".")[0] not in sys.stdlib_module_names:
                 raise ProjectError("only the standard library and argos_research_lab.learning are supported")
 
@@ -182,7 +194,7 @@ def verified_sources(root: Path, description: dict) -> dict[str, bytes]:
     info, files = _selected(root, description["id"])
     if description != info:
         raise ProjectError("project declaration or digest changed")
-    _inspect(files[_SOURCE])
+    _inspect(files[_SOURCE], tensor=description.get("engine") == "torch")
     return files
 
 
@@ -195,7 +207,7 @@ def trust(workspace: Path, root: Path, project_id: str, expected_digest: str) ->
     info, files = _selected(root, project_id)
     if info["digest"] != expected_digest:
         raise ProjectError("project digest differs from reviewed digest")
-    _inspect(files[_SOURCE])
+    _inspect(files[_SOURCE], tensor=info.get("engine") == "torch")
     path = _record(workspace, project_id)
     try:
         _check_path(path.parent, directory=True, create=True)

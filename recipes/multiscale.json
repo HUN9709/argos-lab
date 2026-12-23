@@ -1,0 +1,81 @@
+{
+  "source": {
+    "type": "synthetic",
+    "symbols": [
+      "AAA",
+      "BBB",
+      "CCC"
+    ],
+    "days": 8,
+    "market": "KR",
+    "interval": "1m",
+    "mode": "temporary"
+  },
+  "selection": {
+    "market": "KR",
+    "exchange": "KRX",
+    "decision": "5m",
+    "source": "1m",
+    "session": "regular"
+  },
+  "inputs": {
+    "schema": 1,
+    "inputs": [
+      {
+        "interval": "1m",
+        "fields": [
+          "close",
+          "volume"
+        ],
+        "length": 3,
+        "dimension": 6,
+        "required": true,
+        "missing": "error"
+      },
+      {
+        "interval": "5m",
+        "fields": [
+          "close",
+          "volume"
+        ],
+        "length": 2,
+        "dimension": 4,
+        "required": true,
+        "missing": "error"
+      },
+      {
+        "interval": "1h",
+        "fields": [
+          "close"
+        ],
+        "length": 1,
+        "dimension": 1,
+        "required": true,
+        "missing": "error"
+      },
+      {
+        "interval": "1d",
+        "fields": [
+          "close"
+        ],
+        "length": 1,
+        "dimension": 1,
+        "required": true,
+        "missing": "error"
+      }
+    ],
+    "account": [
+      "cash",
+      "held"
+    ]
+  },
+  "account": {
+    "capital": 100000,
+    "fee_bps": 10,
+    "tax_bps": 20
+  },
+  "training": {
+    "seed": 42,
+    "epochs": 1
+  }
+}

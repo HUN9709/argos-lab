@@ -19,6 +19,7 @@ dist/
 *.npz
 *.json
 !manifest.json
+!recipes/*.json
 *.jsonl
 trusted/
 legacy/

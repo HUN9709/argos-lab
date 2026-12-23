@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARGOS Lab · 연구실</title><link rel="stylesheet" href="lab.css"><script src="lab.js" defer></script></head>
+<body>
+<header><b><i>Λ</i> ARGOS <em>Lab</em></b><span class="safety">● &nbsp;로컬 연구 전용 · 주문 차단</span><button id="exit">종료</button></header>
+<main>
+<nav><button data-pane="study" class="selected">실험 설계</button><button data-pane="report">추론 · 비교</button><button data-pane="batch">일괄 실험</button><button data-pane="data">저장소 · 시세</button><button data-pane="examples">프로젝트 검사</button></nav>
+<div role="status" id="status">연구 환경을 확인하고 있어요.</div>
+<section id="study">
+<div class="heading"><div><small>EXPERIMENT</small><h1>실험 설계</h1></div><button id="preview">입력 미리보기</button><button class="primary" id="train" disabled>학습 시작</button></div>
+<div class="split"><article><h2>데이터셋</h2>
+<div class="form">
+<label>자료<select id="source"><option value="synthetic">합성 시세</option><option value="csv">CSV 가져오기</option><option value="saved">저장본</option></select></label>
+<label>저장 방식<select id="mode"><option value="temporary">이번 실행만</option><option value="cache">캐시</option><option value="persistent">영구 보관</option></select></label>
+<label id="fileBlock" hidden>imports 파일명<input id="filename" placeholder="prices.csv"></label>
+<label id="savedBlock" hidden>저장 버전<select id="saved"></select></label>
+<label>시장<select id="market"><option value="KR">한국 · KRX</option><option value="US">미국 · NASDAQ</option></select></label>
+<label>종목<input id="symbols" value="AAA,BBB"></label>
+<label>원본 주기<select id="interval"><option>5m</option><option>1m</option><option>1h</option><option>1d</option></select></label>
+<label>판단 주기<select id="decision"><option>5m</option><option>1m</option><option>1h</option><option>1d</option></select></label>
+<label>합성 시작일<input id="start" type="date" value="2025-03-04"></label><label>합성 거래일<input id="days" type="number" value="6" min="3" max="365"></label>
+</div><hr><h2>프로젝트와 학습</h2>
+<div class="form"><label>알고리즘<select id="project"></select></label><label>회차<input type="number" min="1" value="3" id="epochs"></label>
+<label>시드<input id="seed" type="number" value="42"></label>
+<label>보유 정책<select id="session"><option value="carry">이월</option><option value="intraday">당일 청산</option></select></label>
+<label>학습 순서<select id="sampler"><option value="sequential">시간순</option><option value="random_symbol">임의 종목</option><option value="random_window">연속 구간 무작위</option></select></label>
+<label>장치<select id="device"><option value="cpu">CPU</option><option value="cuda">GPU · CUDA</option></select></label>
+</div><p id="inputs"></p><button id="review">프로젝트 검토</button>
+<details><summary>레시피 세부 설정</summary><p>비용·세션·입력·선택 정보 등 JSON 항목을 위 설정에 병합합니다.</p><textarea id="extra" rows="6">{"account":{"capital":100000,"fee_bps":10,"tax_bps":20}}</textarea></details>
+</article>
+<div class="stack"><article><h2>학습 입력 <span id="dataset"></span></h2><div id="splits" class="tiles"></div><div id="spark"></div>
+<details><summary>원시 값 · 정규화 · 결측</summary><pre id="raw"></pre></details></article>
+<article><h2>학습 대기열</h2><div id="progress"></div><div class="scroll"><table><thead><tr><th>프로젝트</th><th>시드</th><th>상태</th><th>작업</th></tr></thead><tbody id="jobs"></tbody></table></div></article></div></div>
+</section>
+<section id="report" hidden>
+<div class="heading"><div><small>REPLAY</small><h1>추론 · 비교</h1></div><select id="run"></select><button id="replay" class="primary">검증 구간 재생</button></div>
+<div id="tiles" class="tiles"></div>
+<article><h2>계좌 순자산 <span class="legend">━ 정책 &nbsp; ┄ 보유 &nbsp; △ 판단 &nbsp; ● 체결</span></h2>
+<div id="chart">분석할 실행을 선택해 주세요.</div>
+<div class="controls"><input type="range" min="0" max="1" value="0" id="step"><output id="number"></output><button id="infer">단건 추론</button><button id="timing">진입·청산 분해</button></div>
+<pre id="trace"></pre>
+<details><summary>새 기간 고정 추론</summary><p>실험 설계의 자료를 훈련 종료 이후로 바꾼 다음 실행하세요. 탐색 이력이 남습니다.</p><button id="future">새 기간 재생</button></details>
+</article>
+<div class="split"><article><h2>비용 차감 성과</h2><div id="comparison"></div></article><article><h2>학습 지표 · 자원</h2><pre id="learning"></pre></article></div>
+<details><summary>일별 성과와 원장 검산</summary><pre id="metrics"></pre></details>
+</section>
+<section id="batch" hidden><div class="heading"><div><small>GRID</small><h1>일괄 실험</h1></div><button id="estimate">실행 계획 확인</button><button id="batchRun" class="primary" disabled>일괄 실행</button><button id="stopBatch">다음 실행 중지</button></div>
+<article><h2>레시피 조합</h2><p>실험 설계의 레시피에 아래 항목을 각각 병합합니다. 실행 전에 예상 건수와 남은 예산을 확인하세요.</p>
+<div class="form"><label>시드 목록<input id="seeds" value="42,43"></label><label>저장한 계획<select id="batches"></select></label></div>
+<textarea id="variants" rows="3">[{}]</textarea><div class="controls"><button id="retry">실패 항목 재시도</button><button id="rank">공통 조건 비교</button></div>
+<div id="planSummary"></div><pre id="batchInfo"></pre></article></section>
+<section id="data" hidden><div class="heading"><div><small>DATA</small><h1>저장소 · 시세</h1></div></div>
+<div class="split"><article><h2>시세 저장 한도</h2><p id="capacity"></p><div class="form"><label>상한 GB<input id="max" type="number"></label><label>남길 공간 GB<input id="free" type="number"></label><label>한도 도달 시<select id="onFull"><option value="oldest">오래된 캐시부터</option><option value="stop">신규 저장 중지</option></select></label><button id="saveLimits">설정 저장</button></div><p id="imports"></p><div id="versions"></div></article>
+<article><h2>조회 계획</h2><p>예상 범위만 계산합니다. 인증이나 외부 요청은 하지 않습니다.</p><div class="form">
+<label>공급자<select id="provider"><option value="kiwoom_kr">키움 국내</option><option value="kiwoom_us">키움 미국</option><option value="alpaca">Alpaca</option></select></label>
+<label>종목<input id="tickers" value="005930"></label><label>시작일<input id="from" type="date" value="2025-03-04"></label><label>종료일<input id="to" type="date" value="2025-03-04"></label></div>
+<button id="feed">조회 예상량</button><pre id="query"></pre></article></div>
+</section>
+<section id="examples" hidden>
+<div class="heading"><div><small>PROJECTS</small><h1>프로젝트 검사</h1></div><button id="reloadProjects">목록 갱신</button></div>
+<div class="split"><article><h2>코드 검토와 재현성 확인</h2>
+<label>프로젝트<select id="exampleProject"></select></label>
+<p>승인한 코드로 임시 학습, 저장과 복원, 재생을 검사합니다. 검사는 연구 이력에 남지 않습니다.</p>
+<button id="codeView">코드 검토</button> <button class="primary" id="runCheck">검사 실행</button>
+<hr><div id="exampleForm"><h2>단일 종목 합성 실험</h2>
+<div class="form"><label>시드<input id="exSeed" type="number" value="42"></label><label>회차<input id="exEpochs" type="number" value="5" min="1"></label></div>
+<button id="exTrain">학습 및 저장</button></div><p id="goStudy" hidden>다종목 학습은 실험 설계 탭에서 실행하세요.</p>
+</article><article><h2>단일 종목 실행 기록</h2>
+<div class="form"><label>실행<select id="exRun"></select></label><label>판단 번호<input type="number" min="0" max="15" value="0" id="exStep"></label></div>
+<button id="exInfer">단건 추론</button> <button id="exReplay">기간 재생</button>
+<hr><label>같은 조건의 비교 대상<select id="exOther"></select></label><button id="exCompare">두 결과 비교</button>
+</article></div>
+<article><h2>검사와 실행 결과</h2><pre id="exResult">프로젝트를 검토하고 검사할 버전을 승인하세요.</pre></article>
+</section>
+<footer>ARGOS Lab &nbsp; / &nbsp; 탐색용 연구 환경 &nbsp;·&nbsp; 합성 실험으로 실제 수익성을 판단할 수 없습니다.</footer>
+</main>
+<dialog id="sourceReview"><h2>신뢰할 프로젝트 검토</h2><p>검토한 코드만 승인하세요. 같은 PC에서 Python이 실행됩니다.</p><pre id="sourceText"></pre><button id="dismiss">닫기</button><button class="primary" id="trust">이 버전 승인</button></dialog>
+</body></html>

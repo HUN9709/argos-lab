@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "universe": {
+    "soi": [
+      "AAA",
+      "BBB"
+    ],
+    "themes": {
+      "example": [
+        "AAA"
+      ]
+    },
+    "as_of": 1741046400,
+    "history": [
+      {
+        "ts": 1741046400,
+        "symbols": [
+          "AAA",
+          "BBB"
+        ]
+      }
+    ]
+  },
+  "streams": [
+    {
+      "id": "news",
+      "kind": "embedding",
+      "provider": "local",
+      "version": "1",
+      "model": "synthetic",
+      "seed": 42,
+      "scope": "market",
+      "dimension": 2,
+      "required": false,
+      "missing": "zero",
+      "currency": "KRW",
+      "cost_micros": 0,
+      "rows": [
+        {
+          "ts": 1741046400,
+          "generated_at": 1741046400,
+          "available": 1741046400,
+          "values": [
+            0.1,
+            0.2
+          ]
+        },
+        {
+          "ts": 1741047900,
+          "generated_at": 1741047900,
+          "available": 1741047900,
+          "values": [
+            -0.2,
+            0.4
+          ]
+        }
+      ]
+    }
+  ]
+}

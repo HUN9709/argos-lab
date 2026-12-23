@@ -1,0 +1,29 @@
+{
+  "source": {
+    "type": "synthetic",
+    "symbols": [
+      "AAA",
+      "BBB"
+    ],
+    "days": 6,
+    "mode": "temporary",
+    "interval": "5m"
+  },
+  "selection": {
+    "market": "KR",
+    "exchange": "KRX",
+    "source": "5m",
+    "decision": "5m"
+  },
+  "account": {
+    "capital": 100000,
+    "fee_bps": 10,
+    "tax_bps": 20,
+    "session_mode": "carry"
+  },
+  "training": {
+    "seed": 42,
+    "epochs": 3
+  },
+  "budget": 3
+}

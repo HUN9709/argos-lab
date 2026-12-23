@@ -14,7 +14,7 @@ from argos_research_lab.learning import train, infer, replay
 from argos_research_lab.projects import load_algorithm
 
 
-def restrict(root):
+def restrict(root, *, tensor=False):
     """Guard against accidental I/O. Python audit hooks are not a hostile-code sandbox."""
     library = Path(os.__file__).resolve().parent
     blocked = ("subprocess.", "socket.", "sqlite3.", "ctypes.", "winreg.", "os.system",
@@ -27,6 +27,8 @@ def restrict(root):
             raise PermissionError("restricted operation")
         if event == "import":
             name = args[0]
+            if tensor and name in sys.modules:
+                return
             if (name != "argos_research_lab.learning"
                     and name.split(".")[0] not in sys.stdlib_module_names):
                 raise PermissionError("restricted import")
@@ -34,6 +36,8 @@ def restrict(root):
             if event == "open" and args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC):
                 raise PermissionError("read only")
             path = Path(args[0] or ".").resolve()
+            if tensor and path.is_relative_to(Path(sys.prefix).resolve() / "Lib" / "site-packages" / "torch"):
+                return
             if not (path.is_relative_to(root) or path.is_relative_to(library)):
                 raise PermissionError("restricted path")
 

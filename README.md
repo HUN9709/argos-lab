@@ -1,6 +1,65 @@
 # ARGOS Lab
 
-**LAB-01과 LAB-02를 구현한 독립 연구용 CLI**다. Python 3.12 또는 3.13 표준 라이브러리만 쓴다. 모의 계좌, 키, GPU, 네트워크가 없어도 실행할 수 있다. 현재 지원 범위는 합성 종목 하나, 목표 0주 또는 1주, 작은 Q 학습기다. 실자료·PPO·운용 배포·GUI는 후속 단계다.
+**ARGOS Lab**은 운용 앱과 별도로 실행하는 연구 도구다. Python 3.12 또는 3.13에서 아래 합성 실험은 증권사 계좌, 키, GPU, 네트워크 없이 실행할 수 있다. 다종목 연구에는 거래소 시간대 데이터가 필요하다. Windows에서는 `tzdata`를 설치한 환경을 사용한다.
+
+## 연구실 시작
+
+Windows 배포 폴더에서 **ArgosLab.exe**를 두 번 클릭한다. 브라우저의 실험 설계에서 기본 공유 Q와 합성 시세를 확인하고 학습 시작 → 결과 → 단건 추론을 누른다. 종료 버튼으로 로컬 서버를 닫는다. 탭만 닫으면 서버는 계속 실행된다. 소스판에서는 `python -B -m argos_research_lab ui`를 쓴다.
+
+* 프로젝트 검사에서 예제 소스와 선언을 검토하고 해당 지문을 승인한다. 검사는 임시 작업 공간에서 짧은 학습, 재개, 복원과 재생을 대조한다. 별도 프로세스는 악성 코드 차단용 샌드박스가 아니다. 내용을 확인한 프로젝트만 승인한다.
+* 단일 종목 예제는 프로젝트 검사 화면, 다종목 PPO 계열은 실험 설계에서 실행한다. 새 프로젝트는 [개발 지침](DEVELOPMENT.md)과 [작업 규칙](projects/AGENTS.md)을 보고 폴더 하나를 추가한다. 배포본의 소스와 프로젝트 디렉터리도 함께 보관한다.
+* 기본 연구 저장소는 사용자 홈의 `.argos-lab`이다. 기존 ARGOS 운용 설정과 연구 원본은 가져오거나 변경하지 않는다. 다른 경로는 `ArgosLab.exe --workspace D:\Research --projects D:\Projects ui`처럼 지정한다. 이전 버전의 실행 폴더를 보존하고 같은 저장소를 연다. 코드나 환경 지문이 달라진 기존 실험은 원래 버전에서 재생한다.
+* 기본 공유 Q와 단일 종목은 포함된 Python으로 동작한다. PPO는 별도 학습 환경이 필요하다. `ArgosLab.exe device`로 확인한다. 기존 환경을 지정하려면 현재 셸의 `$env:ARGOS_LAB_PYTHON`에 학습용 python.exe 절대 경로를 넣고 같은 셸에서 시작한다.
+
+## PPO 실행과 고정 평가
+
+Lab 폴더에서 예제의 선언과 코드를 먼저 읽고 아래를 실행한다. 승인 전에 목록의 지문과 대조한다. 다종목 정책은 `ppo`, `recurrent_ppo`, `staged_ppo` 예제를 제공한다. 예제의 회차와 비용은 동작 시험용이다.
+
+```powershell
+$lab = @("-B","-m","argos_research_lab")
+$p = python @lab projects | ConvertFrom-Json | Where-Object id -eq "ppo"
+python @lab trust ppo --digest $p.digest
+python @lab check ppo
+$file = "recipes/ppo.json"
+$job = python @lab study --recipe $file | ConvertFrom-Json
+python @lab evaluate $job.id --recipe $file --mode step --step 2
+python @lab evaluate $job.id --recipe $file --mode score
+python @lab evaluate $job.id --recipe $file --mode timing
+$plan = python @lab batch plan --recipes $file --seeds 7 9 | ConvertFrom-Json
+$plan.items
+python @lab batch run --id $plan.id
+python @lab batch compare --id $plan.id
+```
+
+* `sequential`은 순차 실행, `random_symbol`과 `random_window`는 종목 또는 연속 구간 선택이다. 에폭 경계에서 정지하려면 study에 `--pause-after 1`을 붙인다. 같은 레시피와 `--resume <id> --revision <revision>`으로 이어간다. 일괄 실행은 완료 건을 건너뛰고 실패한 항목은 명시적 retry만 허용한다.
+* 기본 평가는 검증 구간이다. 새 시점은 훈련 뒤의 자료와 `--new-period`를 사용한다. `walk --help`에서 이동식·확장식 검증을 설정한다. `final`은 해당 작업 공간의 평가 구간을 **한 번만** 연다. 재현은 `reproduce --receipt <id>`로 기록한다. 다른 PC나 새 작업 공간의 열람 이력까지 추적하지 않는다.
+* 추가 입력은 레시피에 `"features":"recipes/features.json"`을 넣는다. 화면에서는 imports 폴더에 복사하고 파일명만 넣는다. 예제는 생성·공개 시각이 기록된 2차원 합성 뉴스 벡터다. 실제 LLM 호출은 없다.
+* `feed query.json`은 예상 조회량만 계산한다. 예시 조건은 `{"provider":"kiwoom_kr","symbols":["005930"],"start":"2025-03-04","end":"2025-03-04","max_pages":10}`이다. 상위 ARGOS 소스판에서는 `--responses pages.json --mode cache`로 저장된 페이지 배열을 파싱할 수 있다. 실제 조회는 상위 앱의 별도 동의와 읽기 전용 연결이 필요하다. Lab 실행기에는 주문 경로와 인증 정보가 없다.
+
+## Windows 실행본 만들기
+
+깨끗한 Windows x64용 표준 CPython 3.12 또는 3.13과 tzdata, .NET Framework 4의 csc.exe를 사용한다. Lab 소스 폴더에서 `python -I -B windows/build.py D:\Apps\ArgosLab-0.10`으로 기존 설치와 다른 새 경로를 만든다. 배포할 때는 폴더 전체를 복사한다. 기본 학습 환경이 없고 다운로드가 필요할 때만 별도 Python으로 `python D:\Apps\ArgosLab-0.10\prepare.py D:\Apps\ArgosLab-0.10 --device cpu`를 사용한다. CUDA 12.8 환경은 `--device cu128`을 선택한다. 기존 환경은 덮어쓰지 않는다. 작업자 환경을 다른 위치에 두면 위의 환경 변수를 사용한다.
+
+## 다종목 시뮬레이션
+
+[기본 설정](recipes/shared-q.json)을 복사해서 종목과 시세 주기, 거래 조건을 바꿀 수 있다. [여러 주기 입력](recipes/multiscale.json)은 3종목의 1분·5분·1시간·일봉을 5분마다 모아 12개 시장 입력을 만든다. 판단 직전 계좌에서 현금과 보유량을 결합하면 14개가 된다. 기본 공유 Q는 기존 기준 전략의 상태 정의인 가격 방향과 보유 여부를 쓴다.
+
+```powershell
+$lab = @("-B", "-m", "argos_research_lab")
+$file = "recipes/shared-q.json"
+$check = python @lab preview --recipe $file | ConvertFrom-Json
+$check.summary
+$job = python @lab study --recipe $file --expected $check.fingerprint | ConvertFrom-Json
+$job.detail.validation
+$result = python @lab portfolio $job.id --recipe $file | ConvertFrom-Json
+$result.shared_q.ledger
+python @lab datasets
+```
+
+* `source.type`은 `synthetic`, `csv`, `saved` 중 선택한다. CSV는 UTF-8이며 `path`를 지정한다. 필수 열은 `symbol,ts,open,high,low,close,volume`이다. 시각은 봉 종료 UTC 초 또는 시차가 있는 ISO 시각이다. 금액은 정수 최소 단위다. `received,available,seq,candidate,market,exchange,interval,session`을 추가할 수 있다. 저장본은 `{"type":"saved","id":"…"}`로 선택한다.
+* `source.mode`는 `temporary`(기본), `persistent`, `cache` 중 선택한다. 임시 실행은 원본을 복사해 저장하지 않는다. 자신의 CSV는 유지한다. 재현하려면 동일 원본을 다시 지정한다. 기본 한도는 30GB, 남길 공간은 5GB다. `limits --max-bytes 30000000000 --free-bytes 5000000000 --on-full oldest`로 조정한다. 다음 저장 때 오래된 시세 캐시부터 정리한다. `stop`을 선택하면 저장을 거절한다. `protect <id> on`으로 보호한 자료, 사용 중인 자료와 영구본은 정리에서 제외한다.
+* `selection`에 시장·거래소·종목·시작일·종료일·세션·입력 주기·판단 간격을 설정한다. `train_end`와 `validation_end`는 거래소 현지 날짜다. 기본 달력은 평일 예시다. 실제 휴장과 단축장은 `calendar`에 날짜별로 `null` 또는 `["09:00","13:00"]`처럼 명시한다. 학습 시점까지 관측된 값으로만 정규화하고 검증에는 훈련 종료 시점의 계수를 쓴다. 미리보기는 훈련 입력만 보여 준다.
+* 현금, 동일 후보 즉시 진입 보유, 고정 규칙, 공유 Q를 별도 계좌로 재생한다. 전체 보유는 참고용이다. 지연이 없는 봉 시뮬레이션에서 현재 봉 종료와 다음 봉 시작의 초가 같으면 다음 봉 시가부터 체결할 수 있다. 양의 지연은 주문 가능 시각을 지난 뒤에만 허용한다. 실제 호가 순서와 거래 가능량은 달라질 수 있다. 단타는 `account.session_mode`를 `intraday`, 이월은 `carry`로 설정한다. 수수료, 세금, 슬리피지는 실험 입력값이다. 예제 수치는 실제 증권사의 요율이 아니다.
 
 ## 받아오기
 

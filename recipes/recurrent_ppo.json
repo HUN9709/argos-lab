@@ -1,0 +1,28 @@
+{
+  "project": "recurrent_ppo",
+  "source": {
+    "type": "synthetic",
+    "interval": "5m",
+    "days": 6,
+    "symbols": [
+      "AAA",
+      "BBB"
+    ]
+  },
+  "selection": {
+    "decision": "5m",
+    "source": "5m",
+    "hours": [
+      "09:00",
+      "10:30"
+    ]
+  },
+  "training": {
+    "seed": 42,
+    "epochs": 2,
+    "width": 16,
+    "update_epochs": 2,
+    "device": "cpu"
+  },
+  "budget": 3
+}

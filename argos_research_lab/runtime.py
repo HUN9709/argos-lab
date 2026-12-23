@@ -46,6 +46,8 @@ class TaskManager:
 
     def register(self, project_id, *, seed=42, epochs=20, cost_bps=10, budget=3):
         project = projects.require_trusted(self.workspace, self.projects, project_id)
+        if project["schema"] != 1:
+            raise ValueError("다종목 프로젝트에는 study 명령을 사용하세요.")
         return self.registry.register(_spec(project, seed, epochs, cost_bps), budget)
 
     def _sources(self, run):
