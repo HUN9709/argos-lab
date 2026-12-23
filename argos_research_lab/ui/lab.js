@@ -7,7 +7,7 @@ const status=(s,bad=false)=>{show('status',s);$('status').className=bad?'error':
 const pretty=x=>x==null?'—':Number(x).toLocaleString('ko-KR',{maximumFractionDigits:3});
 const pct=x=>x==null?'—':pretty(x)+'%';
 const csv=id=>val(id).split(',').map(x=>x.trim()).filter(Boolean);
-let info, expected, reviewed, report, busy=false, planID='', observed=0, quitting=false;
+let info, expected, reviewed, report=null, reportRevision=0, busy=false, planID='', observed=0, quitting=false;
 const fields=['source','mode','filename','saved','market','symbols','interval','decision','start','days',
  'project','epochs','seed','session','sampler','device','extra','variants','seeds'];
 function form(){return Object.fromEntries(fields.map(k=>[k,val(k)]))}
@@ -73,9 +73,10 @@ function sync(){
  const desc=info?.projects.find(p=>p.id===val('project'));
  $('inputs').textContent=desc?.inputs?desc.inputs.inputs.map(g=>g.interval+' × '+g.length+'봉 · '+g.fields.join(', ')).join(' / ')+' · 계좌 '+(desc.inputs.account||[]).join(', '):'가격 방향 · 보유 여부';
  $('train').disabled=busy||!expected||(!q&&!desc?.trusted);
- $('review').textContent=desc?.trusted?'승인한 코드 보기':'프로젝트 검토'
+ $('review').textContent=desc?.trusted?'승인한 코드 보기':'프로젝트 검토';
+ syncReport()
 }
-$('study').oninput=()=>{expected=null;sync()};
+$('study').oninput=()=>{expected=null;clearReport();sync()};
 function queue(jobs){
  const box=$('jobs');box.replaceChildren();
  const names={running:'학습 중',succeeded:'완료',failed:'실패',cancelled:'취소',queued:'대기',paused:'정지',pause_requested:'정지 요청',cancel_requested:'취소 요청'};
@@ -101,7 +102,9 @@ async function refresh(){
  options('exRun',runs);options('exOther',runs);syncExample();
  options('project',[['shared_q','공유 Q'],...info.projects.filter(p=>p.schema===2).map(p=>[p.id,p.id+(p.trusted?' ✓':'')])]);
  const jobs=info.jobs.filter(j=>j.spec.recipe==='portfolio.v1');queue(jobs);
+ const previousRun=val('run');
  options('run',jobs.filter(j=>j.status==='succeeded').reverse().map(j=>[j.id,j.spec.project.id+' · '+j.id.slice(0,8)]));
+ if(previousRun!==val('run'))clearReport();
  options('saved',store.items.map(d=>[d.id,d.id.slice(0,9)+' · '+d.count+'행']));
  $('max').value=store.max_bytes/1e9;$('free').value=store.free_bytes/1e9;$('onFull').value=store.on_full;
  show('imports','CSV 및 외부 입력 경로  '+info.imports);
@@ -141,7 +144,21 @@ async function train(job){
   status('실행 '+r.id.slice(0,8)+' · '+r.status)
  }finally{await refresh()}
 }
+function syncReport(){
+ const unavailable=busy||!val('run');
+ for(const id of ['run','replay','future','timing'])$(id).disabled=unavailable;
+ $('step').disabled=$('infer').disabled=unavailable||!report||report.id!==val('run')
+}
+function clearReport(){
+ report=null;reportRevision++;
+ $('step').max=0;$('step').value=0;
+ for(const id of ['number','tiles','trace','comparison','learning','metrics'])$(id).replaceChildren();
+ show('chart',val('run')?'검증 구간 재생을 누르면 시점별 판단을 볼 수 있어요.':'실험 설계에서 학습을 완료하면 결과를 재생할 수 있어요.');
+ syncReport()
+}
+$('run').onchange=clearReport;
 function display(){
+ if(!report||report.id!==val('run')||$('step').disabled)return;
  const i=num('step'),p=report.policy,ds=p.decisions,curve=p.curve,index=new Map(curve.map((c,i)=>[c.ts,i]));
  const marks=ds.flatMap(d=>Object.values(d.actions).map(v=>[index.get(d.ts),'decision',v>0]));
  for(const e of p.ledger)if(['filled','partial'].includes(e.kind))marks.push([index.get(e.ts),'fill',e.side==='buy']);
@@ -154,23 +171,35 @@ function display(){
    다음봉순자산변화:change,계좌손익률기준보상_pct:change*100/p.summary.capital})
  }
 }
-function draw(r){
- report=r;const m=r.metrics;tiles('tiles',[['정책 수익률',pct(m.return_pct)],['보유 대비',pretty(m.excess_pct)+'%p'],['최대 낙폭',pct(m.max_drawdown_pct)],['샤프지수',pretty(m.sharpe)],['체결',m.trades+'건']]);
+function draw(r,id,newPeriod){
+ const p=r?.policy;
+ if(!r?.metrics||!Array.isArray(p?.decisions)||!p.decisions.length||!Array.isArray(p.curve)||
+    p.curve.length!==p.decisions.length+1||!Array.isArray(p.ledger)||!Array.isArray(r.hold?.curve)||
+    r.hold.curve.length!==p.curve.length||!p.summary?.capital)
+  throw Error('재생할 판단 기록과 계좌 내역을 확인할 수 없어요. 실험과 입력 조건을 확인해 주세요.');
+ report={...r,id,newPeriod};syncReport();
+ const m=r.metrics;tiles('tiles',[['정책 수익률',pct(m.return_pct)],['보유 대비',pretty(m.excess_pct)+'%p'],['최대 낙폭',pct(m.max_drawdown_pct)],['샤프지수',pretty(m.sharpe)],['체결',m.trades+'건']]);
  $('step').max=Math.max(0,r.policy.decisions.length-1);$('step').value=0;display();
  $('comparison').replaceChildren(table(['전략','수익률','수수료','매도세'],Object.entries(r.comparisons||{}).map(([k,v])=>[k,pct(v.return_pct),v.fees,v.taxes])));
  const j=info.jobs.find(x=>x.id===val('run'));show('learning',j?{학습:j.detail.metrics||'공유 Q 기준 전략',사용량:j.detail.usage||{},실행:j.id}:{});
  show('metrics',m)
 }
-async function replay(){
- const job=info.jobs.find(x=>x.id===val('run'));if(!job)throw Error('완료된 실험을 먼저 선택하세요.');
- const r=await task('replay',{id:job.id,recipe:recipe()});draw(r)
+async function replay(newPeriod=false){
+ clearReport();
+ const id=val('run'),revision=reportRevision;
+ if(!id)throw Error('완료된 실험을 먼저 선택하세요.');
+ const r=await task(newPeriod?'score':'replay',{id,recipe:recipe(),new_period:newPeriod});
+ if(revision!==reportRevision||id!==val('run'))return;
+ draw(r,id,newPeriod);
+ if(newPeriod)status('새 기간 탐색 결과 · 재학습 0회')
 }
 $('step').oninput=()=>guard(display);
-$('chart').onclick=e=>{if(!report)return;const b=$('chart').getBoundingClientRect();$('step').value=Math.round(((e.clientX-b.x)/b.width*810-86)/712*(report.policy.curve.length-1));display()};
-click('preview',preview);click('train',()=>train());click('replay',replay);
-for(const [id,cmd] of [['infer','step'],['timing','timing'],['future','score']])click(id,async()=>{
- const r=await task(cmd,{id:val('run'),recipe:recipe(),step:cmd==='step'?num('step'):null,new_period:id==='future'});
- if(id==='future'){draw(r);status('새 기간 탐색 결과 · 재학습 0회')}else show('trace',r.decision||r.scenarios)
+$('chart').onclick=e=>{if(!report||$('step').disabled)return;const b=$('chart').getBoundingClientRect();$('step').value=Math.round(((e.clientX-b.x)/b.width*810-86)/712*(report.policy.curve.length-1));display()};
+click('preview',preview);click('train',()=>train());click('replay',replay);click('future',()=>replay(true));
+for(const [id,cmd] of [['infer','step'],['timing','timing']])click(id,async()=>{
+ const revision=reportRevision;
+ const r=await task(cmd,{id:val('run'),recipe:recipe(),step:cmd==='step'?num('step'):null,new_period:report?.newPeriod??false});
+ if(revision===reportRevision)show('trace',r.decision||r.scenarios)
 });
 async function review(id){
  reviewed=await api('review',{id});show('sourceText',JSON.stringify(reviewed.project,null,2)+'\n'+reviewed.source);$('sourceReview').showModal()

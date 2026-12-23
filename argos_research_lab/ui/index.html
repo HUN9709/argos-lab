@@ -34,13 +34,13 @@
 <article><h2>학습 대기열</h2><div id="progress"></div><div class="scroll"><table><thead><tr><th>프로젝트</th><th>시드</th><th>상태</th><th>작업</th></tr></thead><tbody id="jobs"></tbody></table></div></article></div></div>
 </section>
 <section id="report" hidden>
-<div class="heading"><div><small>REPLAY</small><h1>추론 · 비교</h1></div><select id="run"></select><button id="replay" class="primary">검증 구간 재생</button></div>
+<div class="heading"><div><small>REPLAY</small><h1>추론 · 비교</h1></div><select id="run" aria-label="완료된 실험" disabled></select><button id="replay" class="primary" disabled>검증 구간 재생</button></div>
 <div id="tiles" class="tiles"></div>
 <article><h2>계좌 순자산 <span class="legend">━ 정책 &nbsp; ┄ 보유 &nbsp; △ 판단 &nbsp; ● 체결</span></h2>
-<div id="chart">분석할 실행을 선택해 주세요.</div>
-<div class="controls"><input type="range" min="0" max="1" value="0" id="step"><output id="number"></output><button id="infer">단건 추론</button><button id="timing">진입·청산 분해</button></div>
+<div id="chart">실험 설계에서 학습을 완료하면 결과를 재생할 수 있어요.</div>
+<div class="controls"><input type="range" min="0" max="0" value="0" id="step" aria-label="재생할 판단 시점" disabled><output id="number" for="step"></output><button id="infer" disabled>단건 추론</button><button id="timing" disabled>진입·청산 분해</button></div>
 <pre id="trace"></pre>
-<details><summary>새 기간 고정 추론</summary><p>실험 설계의 자료를 훈련 종료 이후로 바꾼 다음 실행하세요. 탐색 이력이 남습니다.</p><button id="future">새 기간 재생</button></details>
+<details><summary>새 기간 고정 추론</summary><p>실험 설계의 자료를 훈련 종료 이후로 바꾼 다음 실행하세요. 탐색 이력이 남습니다.</p><button id="future" disabled>새 기간 재생</button></details>
 </article>
 <div class="split"><article><h2>비용 차감 성과</h2><div id="comparison"></div></article><article><h2>학습 지표 · 자원</h2><pre id="learning"></pre></article></div>
 <details><summary>일별 성과와 원장 검산</summary><pre id="metrics"></pre></details>

@@ -12,6 +12,62 @@ from argos_research_lab.runtime import TaskManager
 
 
 class Window(unittest.TestCase):
+    def test_unloaded_and_switched_replay_never_read_a_missing_policy(self):
+        with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+            manager = TaskManager(Path(tmp), Path(__file__).resolve().parents[1] / "projects")
+            with server(manager) as httpd:
+                httpd.session.tray_enabled = True
+                worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+                worker.start()
+                try:
+                    browser = pw.chromium.launch(channel="msedge", headless=True)
+                    page = browser.new_page(viewport={"width": 686, "height": 850})
+                    page.set_default_timeout(10000)
+                    page.goto(httpd.url)
+                    page.wait_for_selector("#spark svg")
+                    page.click('[data-pane="report"]')
+                    for control in ("run", "replay", "step", "infer", "timing", "future"):
+                        expect(page.locator("#"+control)).to_be_disabled()
+                    # The old handler displayed the JS exception in the shared status bar.
+                    page.locator("#step").dispatch_event("input")
+                    page.click('[data-pane="study"]')
+                    expect(page.locator("#status.error")).to_have_count(0)
+                    for count in (1, 2):
+                        page.click("#train")
+                        expect(page.locator("#jobs button:text('결과'):enabled")).to_have_count(count)
+                    page.click('[data-pane="report"]')
+                    expect(page.locator("#step")).to_be_disabled()
+                    page.click("#replay")
+                    expect(page.locator("#step")).to_be_enabled()
+                    page.locator("#step").press("End")
+                    current, total = page.inner_text("#number").split(" / ")
+                    self.assertEqual(current, total)
+                    self.assertGreater(int(total), 1)
+                    prior = page.input_value("#run")
+                    other = next(option.get_attribute("value") for option in page.locator("#run option").all()
+                                 if option.get_attribute("value") != prior)
+                    page.select_option("#run", other)
+                    expect(page.locator("#chart svg")).to_have_count(0)
+                    for field in ("trace", "number", "tiles", "metrics", "learning", "comparison"):
+                        expect(page.locator("#"+field)).to_be_empty()
+                    expect(page.locator("#step")).to_be_disabled()
+                    with patch.object(httpd.session, "_execute", return_value={"metrics": {}}):
+                        page.click("#replay")
+                        expect(page.locator("#status")).to_contain_text("판단 기록")
+                    expect(page.locator("#infer")).to_be_disabled()
+                    page.click("#replay")
+                    expect(page.locator("#learning")).to_contain_text(other)
+                    expect(page.locator("#step")).to_be_enabled()
+                    page.reload()
+                    page.wait_for_selector("#spark svg")
+                    page.locator("#step").dispatch_event("input")
+                    expect(page.locator("#step")).to_be_disabled()
+                    expect(page.locator("#status.error")).to_have_count(0)
+                    browser.close()
+                finally:
+                    httpd.shutdown()
+                    worker.join(5)
+
     def test_reopen_during_training_without_starting_another_experiment(self):
         with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             manager = TaskManager(Path(tmp), Path(__file__).resolve().parents[1] / "projects")
